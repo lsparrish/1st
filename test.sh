@@ -34,15 +34,58 @@ if [ "$out" != "$expected" ]; then
     exit 1
 fi
 
-echo "[5/6] Verifying pure-Forth AOT compiler (aot.4th -> native x86-64 ELF)..."
-./repl < aot.4th > fib_native
+echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th)..."
+{
+    cat elf64.4th
+    printf '\n'
+    cat <<'EOF'
+4000 const slot
+def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end
+def main
+    35 fib print
+    -42 print
+    -2147483648 print
+    -123 slot !! slot @@ print
+    65 4004 ! 4004 @ emit 32 emit
+    1 32 shl 31 shr print
+    depth print
+    key emit
+    10 emit
+end
+compile. main
+EOF
+} | ./repl > fib_native
 chmod +x fib_native
-aot_out=$(./fib_native)
-if [ "$aot_out" != "9227465" ]; then
-    echo "FAIL: fib_native expected [9227465], got [$aot_out]" >&2
+aot_out=$(printf 'Z' | ./fib_native)
+aot_exp="9227465 -42 -2147483648 -123 A 2 0 Z"
+if [ "$aot_out" != "$aot_exp" ]; then
+    echo "FAIL: fib_native expected [$aot_exp], got [$aot_out]" >&2
     exit 1
 fi
 rm -f fib_native
+
+{
+    cat elf64.4th
+    printf '\n'
+    cat <<'EOF'
+dyn-begin.
+need-lib. libc.so.6`
+imp-sym. abs`
+dyn-end.
+def c_abs end
+def. _abs 0 got-va. ccall1. .end
+hook. c_abs _abs
+def main -77 c_abs print 10 emit end
+compile. main
+EOF
+} | ./repl > ffi_native
+chmod +x ffi_native
+ffi_out=$(./ffi_native)
+if [ "$ffi_out" != "77 " ]; then
+    echo "FAIL: ffi_native expected [77 ], got [$ffi_out]" >&2
+    exit 1
+fi
+rm -f ffi_native
 
 echo "[6/6] Verifying fault exit codes and CLI guards..."
 rm -f bad.rom
