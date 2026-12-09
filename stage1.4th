@@ -1,246 +1,244 @@
-# stage1.4th - Pure-Forth generator for line 1 (the 371-byte hex bootstrap) of 1st.4th
-# Targets the 28-op VM with bit-7 1-byte width flag (get=12, get1=140, put=13, put1=141).
-# Suffixes: '/' bit-7; ',' 1B; '\'' push/lit (n', op'/op/', 'c); ':' call;
-#           '>' branch; '?' zbranch; '=' label (here); '@' const; '['/'\'/']' if/else/then;
-#           '#' line comment. Uses 4096-slot symbol table (mem[65536..81916]) and
-#           shares the 64-byte VM op table (tbl) for 1-char dispatch via (ch*3+15)&63.
+# stage1.4th - Pure-Forth generator for line 1 of 1st.4th (509-nibble Stage 1)
+# Assembles the 16-op 64-bit nibble-stream Stage 1 bootstrap at org = 128.
 # Usage: ./vm repl.rom < stage1.4th
 
-32768 arena
+4096 arena
 
-32    const. org        # load address in mem[] for the hex bootstrap
-49152 const. buf        # scratch buffer where target bytes are assembled
-65536 const. pc         # current virtual address (starts at org)
-65540 const. loop       # main loop address (after initial key)
-65544 const. tbl        # forward patch slot for tbl in isaz
-65548 const. tbl_s      # forward patch slot for tbl in L_suf
-65552 const. start      # L_start address (forward-patched from org, then reused)
-65556 const. e1         # H_e1 (','): emit 1 byte at here and advance by 1
-65560 const. e4         # H_e4: emit 4-byte cell at here and advance by 4
-65564 const. op4        # H_op4: emit 1-byte op then 4-byte val
-65568 const. hlit       # H_lit ('\''): emit push (<=95) or lit+u32
-65572 const. hcall      # H_call (':'): emit call + u32
-65576 const. hbr        # H_br ('>'): emit branch + u32
-65580 const. hzbr       # H_zbr ('?'): emit zbranch + u32
-65584 const. hif        # H_if ('['): emit zbranch, push patch slot
-65588 const. hthen      # H_then (']'): patch slot on stack with here
-65592 const. helse      # H_else ('\\'): emit branch, push new slot, patch old slot
-65596 const. hcmt       # H_cmt ('#'): skip line comment until '\n' or EOF
-65600 const. hbit7      # H_bit7 ('/'): set bit 7 on VM op, read key, jump L_suf
-65604 const. hdef       # H_def ('='): store here at sym_addr (mem[24])
-65608 const. hcon       # H_con ('@'): store TOS at sym_addr (mem[24])
-65612 const. suf        # L_suf address (for H_bit7 backward jump)
-65616 const. fix_s1     # forward patch slot in isaz sym -> L_suf
-65620 const. fix_nop    # forward lit patch slot for H_nop in L_suf
-65624 const. tbase      # pc base of shared 64-byte tbl during assembly
-65628 const. fix_ch     # forward call patch slot for prefix '\'' -> hlit
-65632 const. hfwd       # shared tail of hif ('[') and helse ('\\')
-65636 const. hnop       # H_nop (exit.) base for branchless L_suf dispatch
-65640 const. fix_lit    # forward branch patch slot from hlit -> op4
+128   const. org
+16384 const. buf
+19456 const. fixpc
+20480 const. fixlbl
+24576 const. vp
+24577 vp.!!
 
-def. slot   org. sub buf. add .end
-def. emit1  pc.@@ slot.!   pc.@@ 1 add pc.!! .end
-def. emit4  pc.@@ slot.!!  pc.@@ 4 add pc.!! .end
-def. push   32 add emit1. .end
-
-# Target control flow
-def. if     3 emit1. pc.@@ 0 emit4. .end
-def. then   pc.@@ swap slot.!! .end
-def. begin  pc.@@ .end
-def. again  2 emit1. emit4. .end
-def. while  3 emit1. pc.@@ 0 emit4. .end
-def. repeat 2 emit1. swap emit4. then. .end
-def. until  3 emit1. emit4. .end
-def. call   28 emit1. emit4. .end
-
-# Target 28-op VM opcodes (bit 7 = 1-byte mode on get/put)
-def. exit  0 emit1. .end   def. exec  4 emit1. .end   def. dup   6 emit1. .end
-def. drop  7 emit1. .end   def. swap  8 emit1. .end   def. over  9 emit1. .end
-def. tor  10 emit1. .end   def. fromr 11 emit1. .end  def. get  12 emit1. .end   def. put  13 emit1. .end
-def. getb 140 emit1. .end  def. putb 141 emit1. .end
-def. add  14 emit1. .end   def. sub  15 emit1. .end   def. mul  16 emit1. .end
-def. and  18 emit1. .end   def. or   19 emit1. .end   def. xor  20 emit1. .end   def. shl  21 emit1. .end
-def. shr  22 emit1. .end   def. eq   23 emit1. .end   def. lt   24 emit1. .end
-def. key  25 emit1. .end
-
-# Inline helpers: lowercase a-z (95 < c) and digit 0-9 (((c ^ '0') >> 1) < 5)
-def. isaz
-    dup. 95 push. swap. lt.
+def. var
+    vp.@@ dup 1 add vp.!!
+    word hash align here@@ 64 add latest@@ 0 mkentry
+    emitlit 0,
 .end
 
-def. isdig
-    dup. '0 push. xor. 1 push. shr. 5 push. lt.
-.end
+var. pc
+var. fcnt
 
-# Hash word ( addr len -- slot ), build 64-byte VM op table and 32-byte 1-char table
-def. hslot
-    64 swap
-    begin dup while
-        1 sub tor
-        over@ swap 11 mul add
-        swap 1 add swap
-        fromr
+def. emitnib  15 and pc.@@ org. sub buf. add !!  pc.@@ 1 add pc.!! .end
+def. op       emitnib. .end
+
+def. lit
+    1 emitnib.
+    1 begin dup 16 lt while
+        dup 4 mul tor
+        over 1 rget 1 sub shl add rget shr zeq
+        if
+            1 sub emitnib.
+            fromr 4 sub
+            begin dup 0 ge while
+                tor dup rget shr emitnib. fromr 4 sub
+            repeat
+            drop drop exit
+        then
+        fromr drop 1 add
     repeat
-    drop swap drop 2 shr 63 and
+    drop 15 emitnib.
+    60 begin dup 0 ge while
+        tor dup rget shr emitnib. fromr 4 sub
+    repeat
+    drop drop
 .end
 
-def. buildtable
-    pc.@@ tbl.@@ slot.!!
-    pc.@@ tbl_s.@@ slot.!!
-    pc.@@ tbase.!!
-    0 begin dup 64 lt while 255 emit1. 1 add repeat drop
-    0 begin dup 28 lt while
-        word hslot. tbase.@@ add slot.
-        over swap !
+def. litref
+    1 emitnib. 2 emitnib.
+    fcnt.@@ fixlbl. add !!
+    pc.@@ fcnt.@@ fixpc. add !!
+    fcnt.@@ 1 add fcnt.!!
+    0 emitnib. 0 emitnib. 0 emitnib.
+.end
+
+def. zbr     litref. 2 op. .end
+def. call    litref. 3 op. .end
+def. L       pc.@@ swap !! .end
+
+def. exit    0 op. .end   def. dup     4 op. .end   def. drop    5 op. .end
+def. swap    6 op. .end   def. tor     7 op. .end   def. fromr   8 op. .end
+def. get     9 op. .end   def. put    10 op. .end   def. add    11 op. .end
+def. nand   12 op. .end   def. shr    13 op. .end   def. lt     14 op. .end
+def. sys    15 op. .end
+def. branch  litref. tor. exit. .end
+
+def. resolve
+    0 begin dup fcnt.@@ lt while
+        dup fixlbl. add @@ @@
+        over fixpc. add @@ org. sub buf. add
+        over 8 shr 15 and over !!
+        over 4 shr 15 and over 1 add !!
+        swap 15 and swap 2 add !!
         1 add
     repeat
     drop
 .end
 
-def. setch   # ( handler_addr ch -- )
-    3 mul 15 add 63 and tbase.@@ add slot.
-    swap hnop.@@ sub swap !
+def. ophash   # ( addr len -- h ) h=21385; h=(h<<2)+(h>>2)+c
+    21385 swap
+    begin dup while
+        1 sub tor
+        dup 2 shl swap 2 shr add
+        over@ add
+        swap 1 add swap
+        fromr
+    repeat
+    drop swap drop
 .end
 
-def. fillchars
-    hlit.@@ '' setch.
-    e1.@@ ', setch.
-    hbit7.@@ '/ setch.
-    hcall.@@ ': setch.
-    hdef.@@ '= setch.
-    hbr.@@ '> setch.
-    hzbr.@@ '? setch.
-    hcon.@@ '@ setch.
-    hcmt.@@ '# setch.
-    hif.@@ '[ setch.
-    helse.@@ '\ setch.
-    hthen.@@ '] setch.
+def. buildtable   # ( -- T ) computes 64-bit MPH table from the 16 op names
+    0
+    0 begin dup 16 lt while
+        word ophash. 15 and 4 mul
+        over swap shl rot or swap
+        1 add
+    repeat
+    drop
 .end
 
 def. hexnib dup 9 gt 39 and add '0 add emit .end
 def. dumphex
-    org.
-    begin dup pc.@@ lt while
-        dup slot.@
-        dup 4 shr hexnib.
-        15 and hexnib.
+    0 begin dup pc.@@ org. sub lt while
+        dup buf. add @@ hexnib.
         1 add
     repeat
     drop 10 emit
 .end
 
+# Labels
+var. loop     var. not_eof  var. not_ws
+var. cmt      var. cmt_loop var. cmt_neof var. cmt_eof
+var. wrd      var. wrd_loop var. prim     var. def_sym  var. con_sym
+var. num      var. num_loop
+var. suf      var. suf_exec var. suf_call var. suf_lit
+var. emitlit_ var. el_loop  var. el_done
+var. suf_comma var. emitn   var. sh_loop  var. sh_done
+
 # =========================================================================
-# Emit Stage 1 bytecode at origin 32 (main loop + tbl first, handlers 257..511)
+# Assemble Stage 1 at org = 128
 # =========================================================================
-org. pc.!!
+org. pc.!! 0 fcnt.!!
 
-# L_start
-pc.@@ start.!!
-key.
-pc.@@ loop.!!                           # L_loop
-dup. 0 push. lt. if. drop. exit. then.
+loop. L.
+    loop. litref. tor.
+    1 lit. sys.
+    dup. 0 lit. lt. not_eof. zbr.
+    drop. fromr. drop. exit.
 
-# Lowercase a-z word -> symbol table (mem[65536..81916]) or 64-byte VM op table
-isaz. if.
-    64 push. swap.
-    begin.
-        swap. 11 push. mul. add.
-        key. isaz.
-    while. repeat.
-    28 push. put.
-    dup.
-    1 emit1. 16380 emit4. and.
-    1 emit1. 65536 emit4. add.
-    dup. 24 push. put.
-    get.
-    swap. 2 push. shr. 63 push. and.
-    1 emit1. pc.@@ tbl.!! 0 emit4.
-    add. getb.
-    over. 0 push. eq. dup. tor.
-    and. or.
-    28 push. get.
-    dup. 33 push. lt. fromr. and.
-    3 emit1. pc.@@ fix_s1.!! 0 emit4.
-    drop. exec. start.@@ again.
-then.
+not_eof. L.
+    dup. 33 lit. lt. not_ws. zbr.
+    drop. exit.
 
-# '\'' prefix -> read next char and emit its ASCII code as literal
-dup. '' push. eq. if.
-    drop. key. 28 emit1. pc.@@ fix_ch.!! 0 emit4. start.@@ again.
-then.
+not_ws. L.
+    dup. -35 lit. add. cmt. zbr.
+    dup. 97 lit. lt. wrd. zbr.
+    dup. 48 lit. lt. num. zbr.
+    suf. branch.
 
-# Digit 0-9 -> decimal number, falling straight through into L_suf
-isdig. if.
-    0 push. swap.
-    begin.
-        '0 push. sub. swap. 10 push. mul. add.
-        key. isdig.
-    while. repeat.
-then.
+cmt. L.
+    drop.
+cmt_loop. L.
+    1 lit. sys.
+    dup. 0 lit. lt. cmt_neof. zbr.
+cmt_eof. L.
+    drop. exit.
+cmt_neof. L.
+    dup. -10 lit. add. cmt_eof. zbr.
+    cmt. branch.
 
-# L_suf: branchless 1-char suffix/command dispatch via shared 64-byte tbl
-pc.@@ suf.!!
-fix_s1.@@ then.
-dup. 32 push. swap. lt.
-swap. 3 push. mul. 15 push. add. 63 push. and.
-1 emit1. pc.@@ tbl_s.!! 0 emit4.
-add. getb.
-and.
-1 emit1. pc.@@ fix_nop.!! 0 emit4.
-add. exec. start.@@ again.
+wrd. L.
+    21385 lit. swap.
+wrd_loop. L.
+    tor.
+    dup. dup. add. dup. add.
+    swap. 2 lit. shr.
+    add. fromr. add.
+    1 lit. sys.
+    dup. 97 lit. lt. wrd_loop. zbr.
 
-buildtable.
-exit lit branch zbranch exec bye dup drop swap over tor fromr get put add sub mul divmod and or xor shl shr eq lt key emit depth
+    tor.
+    dup. 4095 lit. nand. dup. nand.
+    32768 lit. add.
+    fromr.
 
-# H_nop (base for L_suf): 1-byte exit for whitespace (offset 0)
-pc.@@ hnop.!!
-fix_nop.@@ then.
-exit.
+    dup. -61 lit. add. def_sym. zbr.
+    dup. -64 lit. add. con_sym. zbr.
 
-# H_lit ('\''): falls straight through into H_e1 for <= 95
-pc.@@ hlit.!!
-fix_ch.@@ then.
-dup. 95 push. swap. lt. if. 1 push. 2 emit1. pc.@@ fix_lit.!! 0 emit4. then.
-32 push. add.
+    tor. get.
+    dup. prim. zbr.
+    swap. drop. fromr.
+    suf. branch.
 
-# H_e1 (','): ( val -- ) emit 1 byte at mem[8] and advance by 1
-pc.@@ e1.!!
-8 push. get. putb.
-8 push. get. 1 push. add. 8 push. put.
-exit.
+prim. L.
+    drop.
+    dup. add. dup. add.
+    buildtable.
+    exit lit zbranch exec dup drop swap tor fromr get put add nand shr lt sys
+    lit. swap. shr.
+    15 lit. nand. dup. nand.
+    fromr.
+    suf. branch.
 
-# H_zbr ('?'): falls through into H_op4 -> H_e4
-pc.@@ hzbr.!!   3 push.
-pc.@@ op4.!!
-fix_lit.@@ then.
-e1.@@ call.
-pc.@@ e4.!!
-8 push. get. put.
-8 push. get. 4 push. add. 8 push. put.
-exit.
+def_sym. L.
+    drop. swap. drop.
+    2 lit. get. swap. put. exit.
 
-# H_call (':'), H_br ('>')
-pc.@@ hcall.!!  28 push. op4.@@ again.
-pc.@@ hbr.!!    2 push. op4.@@ again.
+con_sym. L.
+    drop. swap. drop.
+    put. exit.
 
-# H_if ('[') -> H_fwd; H_else ('\\') -> H_then (']')
-pc.@@ hif.!!    3 push.
-pc.@@ hfwd.!!   e1.@@ call. 8 push. get. 0 push. e4.@@ again.
-pc.@@ helse.!!  2 push. hfwd.@@ call. swap.
-pc.@@ hthen.!!  8 push. get. swap. put. exit.
+num. L.
+    0 lit. swap.
+num_loop. L.
+    -48 lit. add. swap.
+    dup. dup. add. dup. add. add. dup. add. add.
+    1 lit. sys.
+    dup. 48 lit. lt. num_loop. zbr.
 
-# H_cmt ('#'): skip line comment until '\n' (10) or EOF (<0)
-pc.@@ hcmt.!!
-begin. key. dup. 10 push. eq. swap. 0 push. lt. or. until. exit.
+suf. L.
+    dup. -44 lit. add. suf_comma. zbr.
+    dup. -39 lit. add. suf_lit. zbr.
+    dup. -58 lit. add. suf_call. zbr.
+    dup. -33 lit. add. suf_exec. zbr.
+    drop. exit.
 
-# H_bit7 ('/'): pop exec return addr, set bit 7 on VM op, read key, jump L_suf
-pc.@@ hbit7.!!
-fromr. drop. 64 push. dup. add. add. key. suf.@@ again.
+suf_exec. L.
+    drop. tor. exit.
 
-# H_def ('='), H_con ('@'): store here or TOS into sym_addr saved in mem[24]
-pc.@@ hdef.!!   drop. 8 push. get. 24 push. get. put. exit.
-pc.@@ hcon.!!   drop. 24 push. get. put. exit.
+suf_call. L.
+    drop. emitlit_. call. 3 lit. emitn. litref. tor. exit.
 
-fillchars.
+suf_lit. L.
+    drop.
+emitlit_. L.
+    1 lit. emitn. call. 5 lit. emitn. call.
+    24 lit.
+el_loop. L.
+    dup. el_done. zbr.
+    -4 lit. add.
+    tor. dup. fromr. dup. tor. shr.
+    emitn. call.
+    fromr. el_loop. branch.
+el_done. L.
+    drop. drop. exit.
 
+suf_comma. L.
+    drop.
+emitn. L.
+    15 lit. nand. dup. nand.
+    2 lit. get. dup. 1 lit. add. 2 lit. put.
+    dup. 4 lit. shr. tor.
+    dup. nand. 15 lit. nand. dup. nand.
+sh_loop. L.
+    dup. sh_done. zbr.
+    tor. dup. add. dup. add. dup. add. dup. add.
+    fromr. -1 lit. add. sh_loop. branch.
+sh_done. L.
+    drop.
+    fromr. dup. tor. get. add.
+    fromr. put. exit.
+
+resolve.
 dumphex.

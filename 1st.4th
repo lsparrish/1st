@@ -1,227 +1,435 @@
-19062018032b0000000700067f081803820000006008082b100e19067f0818034900000002360000003c0d0601fc3f00001201000001000e06380d0c0822165f1201db0000000e8c092017060a12133c0c0641180b1203bc00000007040220000000064717039600000007191c1c01000002200000000650142116251803bc0000002008500f082a100e190650142116251803bc00000002a4000000064008180823102f0e5f1201db0000000e8c12011b0100000e0402200000000816170001116cff19320dff1cff0c7307ff0e12ff1b18ff02ffff03601306ff380fff46ff0b4dffffff0514ff1210ff01ff0aff04ff1aff52ffff09ff2cff1500067f0818032b010000210238010000400e280c8d280c210e280d00231c2d010000280c0d280c240e280d003c0238010000220238010000231c2d010000280c20023d010000221c5401000008280c080d0019062a1708201813036d010000000b0760060e0e1902bc00000007280c380c0d0007380c0d00
-# VM header, scratch slots, and word pad
-4 entry@ 8 here@ 12 state@ 16 latest@ 20 lastc@ 28 target@ 28 callop@
-768 xtf@ 772 affixt@ 776 tgtf@ 780 tdef@ 784 sstate@ 800 pad@
-1024 here put
+120807101f4100e120992585041121e120a7250411ddb120d2241161e120f7241130e121922121b5705101f4100e120e4250411f6b120e22120d2701353896744b4b6102db8b101f41161e120fe274130fffc4c1408000b8411c3b121832411c0b1218d27941215b2658121b57054b4b1f5bf0134e2a8d7c966d110fc4c8121b57056510296a0565a0100611d0b644b4bb4bb101f41130e121962411d4b122342411d9b121fb2411c6b121ea2411dfb121e72505705121fc3103122357051011223531051223531118412231210cb74847d122353812212705505110fc4c10294101b102a4104d74c110fc4c412274274b4b4b4b810fb122587058479b8a0
+# Stage 2: Clean symbolic bootstrap into plain Forth (nibble-addressed)
+1 entry@ 2 here@ 3 state@ 4 latest@ 5 lastc@ 6 target@ 7 evalv@ 128000 pad@
 
-# rget: ( -- x ) copy top of return stack
-rget= fromr, fromr, dup, tor, swap, tor, exit,
-
-# rot: ( a b c -- b c a )
+over= tor, dup, fromr, swap, exit,
 rot= tor, swap, fromr, swap, exit,
+rget= fromr, fromr, dup, tor, swap, tor, exit,
+sub= dup, nand, 1' add, add, exit,
+eq= over: over: lt, tor, swap, lt, dup, nand, fromr, dup, nand, nand, dup, nand, exit,
 
-# emitb / emitw: append 1 byte or 4-byte cell at here
-emitb= here' get, put/, here' get, 1' add, here' put, exit,
-emitw= here' get, put, here' get, 4' add, here' put, exit,
+shdone= drop, exit,
+shlfour= dup, shdone' zbranch, tor, dup, add, dup, add, dup, add, dup, add, fromr, 1' sub: 0' shlfour' zbranch,
 
-# emitlit: ( n -- ) emit push (0..95) or lit + u32
-emitlit= dup, 5' shr, 3' lt, [ 32' add, emitb: \ lit' emitb: emitw: ] exit,
+getn=
+    dup, 4' shr, get,
+    swap, 15' nand, dup, nand,
+    dup, nand, 16' add,
+    dup, add, dup, add,
+    shr, 15' nand, dup, nand, exit,
 
-# word: ( -- addr len ) read whitespace-delimited token into pad
+putn=
+    tor, 15' nand, dup, nand,
+    rget: 15' nand, dup, nand,
+    dup, nand, 16' add,
+    dup, tor,
+    shlfour:
+    15' fromr, shlfour: dup, nand,
+    fromr, 4' shr, dup, tor, get,
+    nand, dup, nand,
+    swap, dup, nand, swap, dup, nand, nand,
+    fromr, put, exit,
+
+emitn= here' get, dup, 1' add, here' put, putn: exit,
+
+patchdone= drop, drop, drop, exit,
+patchsix= swap, 20'
+patchloop=
+    dup, 0' lt, dup, nand, patchdone' zbranch,
+    tor,
+    dup, rget: shr,
+    rot: dup, 1' add, tor, putn:
+    fromr, swap,
+    fromr, 4' sub:
+    0' patchloop' zbranch,
+
+emitlit=
+    1' emitn: 5' emitn:
+    here' get, dup, 6' add, here' put,
+    patchsix: exit,
+
+emitcall= emitlit: 3' emitn: exit,
+align= here' get, 15' add, 15' dup, nand, nand, dup, nand, here' put, exit,
+emitc= align: here' get, 4' shr, dup, 1' add, dup, add, dup, add, dup, add, dup, add, here' put, put, exit,
+
+if= 1' emitn: 5' emitn: here' get, dup, 6' add, here' put, 2' emitn: exit,
+then= here' get, swap, patchsix: exit,
+else= 0' emitlit: 1' emitn: 5' emitn: here' get, dup, 6' add, here' put, 2' emitn: swap, here' get, swap, patchsix: exit,
+begin= here' get, exit,
+until= emitlit: 2' emitn: exit,
+again= 0' emitlit: emitlit: 2' emitn: exit,
+repeat= swap, again: then: exit,
+
 word=
-    key, dup, lastc' put, dup, 0' lt, [ drop, pad' 0' exit, ]
-    dup, '! lt, [ drop, word> ]
+    begin!
+        1' sys, dup, lastc' put,
+        dup, 0' lt, if! drop, pad' 0' exit, then!
+        dup, 33' lt, if! drop, repeat!
     0' swap,
-wloop=
-    over, pad' add, put/, 1' add,
-    key, dup, lastc' put, dup, '! lt, wloop?
-    drop, pad' swap, exit,
+    begin!
+        over: pad' add, put,
+        1' add,
+        1' sys, dup, lastc' put,
+        dup, 33' lt, if! drop, pad' swap, exit, then!
+    again!
 
-# hashstep / hashpad: base-31 case-folding FNV-like word hash
-hashstep= dup, 'A sub, 1' shr, 13' lt, 32' and, or, swap, 31' mul, add, exit,
-hashpad=
-    0' swap,
-hloop=
-    dup, [ 1' sub, tor, over, rget: add, get/, hashstep: fromr, hloop> ]
+hash=
+    5381' swap,
+    begin!
+        dup, if!
+            1' sub: tor,
+            over: get,
+            dup, 64' swap, lt,
+            over: 91' lt,
+            nand, dup, nand,
+            if! 32' add, then!
+            swap, dup, tor,
+            dup, add, dup, add, dup, add, dup, add, dup, add,
+            fromr, add, add,
+            swap, 1' add, swap,
+            fromr,
+        repeat!
     drop, swap, drop, exit,
 
-# mkentry / regword / regprims: dictionary registration
-mkentry= here' get, tor, latest' get, emitw: rot: emitw: swap, emitw: emitw: fromr, latest' put, exit,
-regword= word: hashpad: rot: rot: mkentry: exit,
-regprims= dup, 28' eq, [ drop, drop, exit, ] over, over, shr, 1' and, [ dup, 0' regword: ] 1' add, regprims: exit,
+mkentry=
+    align: here' get, 4' shr, tor,
+    tor, emitc: swap, emitc: emitc: fromr, emitc:
+    fromr, latest' put, exit,
 
-# findin / find / number: dictionary lookup and signed decimal parser
 findin=
     swap, tor,
-floop=
-    dup, [
-        dup, 12' add, get, 2' eq, 0' eq, [
-            dup, 4' add, get, rget: eq, [ fromr, drop, exit, ]
-        ]
-        get, floop>
-    ]
+    begin!
+        dup, if!
+            dup, 3' add, get, 2' eq: dup, nand, if!
+                dup, 1' add, get, rget: eq: if!
+                    fromr, drop, exit,
+                then!
+            then!
+            get,
+        repeat!
     fromr, drop, exit,
 
-find= hashpad: dup, latest' get, findin: dup, [ swap, drop, exit, ] drop, tgtf' get, [ target' get, 4' add, get, findin: exit, ] drop, 0' exit,
+find= hash: latest' get, findin: exit,
 
 number=
-    dup, 0' eq, [ drop, drop, 0' exit, ]
-    over, get/, '- eq, [
-        swap, 1' add, swap, 1' sub,
-        dup, 0' eq, [ drop, drop, 0' exit, ]
+    dup, 0' eq: if! drop, drop, 0' exit, then!
+    over: get, 45' eq: if!
+        swap, 1' add, swap, 1' sub:
+        dup, 0' eq: if! drop, drop, 0' exit, then!
         1' tor,
-    \
+    else!
         0' tor,
-    ]
+    then!
     0' tor,
-nloop=
-    dup, [
-        over, get/, '0 sub, dup, 1' shr, 4' swap, lt, [
-            drop, drop, drop, fromr, drop, fromr, drop, 0' exit,
-        ]
-        fromr, 10' mul, add, tor, swap, 1' add, swap, 1' sub, nloop>
-    ]
-    drop, drop, fromr, fromr, [ 0' swap, sub, ] 1' exit,
+    begin!
+        dup, if!
+            over: get,
+            dup, 47' swap, lt,
+            over: 58' lt,
+            nand, dup, nand,
+            dup, nand, if!
+                drop, drop, drop, fromr, drop, fromr, drop, 0' exit,
+            then!
+            48' sub:
+            fromr, dup, tor,
+            dup, add, dup, add, fromr, add, dup, add, add, tor,
+            swap, 1' add, swap, 1' sub:
+        repeat!
+    drop, drop, fromr, fromr, if! 0' swap, sub: then!
+    0' dup, nand, exit,
 
-# def / end / immediate / compile-or-exec / target arena swaps
-def= word: hashpad: here' get, latest' add, 2' mkentry: 1' state' put, exit,
-end= exit' emitb: 0' latest' get, 12' add, put, 0' state' put, exit,
-imm= 1' latest' get, 12' add, put, exit,
-compex= state' get, 0' eq, [ exec, \ dup, 8' shr, [ callop' emitb: emitw: \ emitb: ] ] exit,
-swaplat= target' get, 4' add, dup, get, tor, latest' get, swap, put, fromr, latest' put, exit,
-swaphere= target' get, dup, get, tor, here' get, swap, put, fromr, here' put, exit,
-
-# affix: ( addr len -- addr' len' ) strip @/@@/!/!!/,/,, and '/. affixes
-affix=
-    0' xtf' put, 0' tgtf' put, 0' affixt' put,
-    over, over, add, 1' sub, get/, dup,
-    '@ eq, over, '! eq, or, over, ', eq, or, [
-        swap, 1' sub, dup, [
-            tor, over, rget: add, 1' sub, get/, over, eq, [
-                fromr, 1' sub, 1'
-            \
-                fromr, 0'
-            ]
-        \
-            0'
-        ]
-        tor, swap,
-        dup, '@ eq, [ drop, 1' fromr, sub, 7' shl, get' or, \
-        dup, '! eq, [ drop, 1' fromr, sub, 7' shl, put' or, \
-        drop, fromr, [ emitw' \ emitb' ] ] ]
-        affixt' put,
-    \
-        drop,
-    ]
-    dup, 1' swap, lt, [
-        over, get/, '' eq, [
-            1' xtf' put, swap, 1' add, swap, 1' sub,
-        \
-            over, over, add, 1' sub, get/, '' eq, [
-                1' xtf' put, 1' sub,
-            ]
-        ]
-    ]
-    dup, [
-        over, get/, '. eq, [
-            1' tgtf' put, swap, 1' add, swap, 1' sub,
-        \
-            over, over, add, 1' sub, get/, '. eq, [
-                1' tgtf' put, 1' sub,
-            ]
-        ]
-    ]
+def= word: hash: align: here' get, 64' add, latest' get, 2' mkentry: 1' state' put, exit,
+end= 0' emitn: 0' latest' get, 3' add, put, 0' state' put, exit,
+imm= 1' latest' get, 3' add, put, exit,
+compex=
+    state' get, 0' eq: if!
+        exec, exit,
+    else!
+        dup, 0' eq: if! emitn: exit, then!
+        dup, getn:
+        over: 1' add, getn: 0' eq: if!
+            dup, 3' eq: if! swap, drop, emitn: exit, then!
+            dup, 3' swap, lt, if! swap, drop, emitn: exit, then!
+        then!
+        drop, emitcall:
+    then!
     exit,
 
-# repl: Stage 2 interpret/compile loop ('c char, 'w/w' xt, affixes)
-repl=
-    word: dup, 0' eq, [ drop, drop, exit, ]
-    dup, 2' eq, [ over, get/, '' eq, [
-        drop, 1' add, get/,
-        state' get, [ emitlit: ]
-        repl>
-    ] ]
-    affix:
-    tgtf' get, [
-        swaplat: state' get, 0' eq, dup, sstate' put, [ swaphere: ]
-    ]
-    dup, [
-        over, over, find: dup, [
+eval=
+    over: over: find: dup, if!
+        tor, drop, drop, fromr,
+        dup, 2' add, get,
+        swap, 3' add, get, 1' eq: if! exec, else! compex: then!
+    else!
+        drop,
+        over: over: number: if!
             tor, drop, drop, fromr,
-            dup, 8' add, get,
-            xtf' get, [
-                swap, drop,
-                state' get, [ emitlit: ]
-            \
-                swap, 12' add, get, 1' eq, [ exec, \ compex: ]
-            ]
-        \
-            drop,
-            xtf' get, 0' eq, [ over, over, number: \ 0' ] [
-                tor, drop, drop, fromr,
-                state' get, [ emitlit: ]
-            \
-                drop, drop, '? emit, 10' emit,
-                0' state' put, 0' affixt' put,
-                tdef' get, [ 0' tdef' put, swaphere: ]
-            ]
-        ]
-    \
-        drop, drop,
-    ]
-    affixt' get, dup, [ compex: \ drop, ]
-    tgtf' get, [
-        swaplat: sstate' get, [
-            state' get, [ 1' tdef' put, \ swaphere: ]
-        \
-            tdef' get, [ state' get, 0' eq, [ 0' tdef' put, swaphere: ] ]
-        ]
-    ]
-    repl>
+            state' get, if! emitlit: then!
+        else!
+            drop, drop, 63' 2' sys, 10' 2' sys, 0' state' put,
+        then!
+    then!
+    exit,
 
-# init: zero vars, register Stage 2 words & 28 VM ops, run repl
+repl=
+    begin!
+        word: dup, 0' eq: if! drop, drop, exit, then!
+        evalv' get, exec,
+    again!
+
+execstub= 3, 0,
+regword= word: hash: swap, tor, swap, latest' get, fromr, mkentry: exit,
+
 init=
-    0' latest' put, 0' state' put, 0' target' put, 0' tdef' put,
-    def' 0' regword: end' 1' regword: imm' 1' regword: emitlit' 0' regword:
-    word' 0' regword: hashpad' 0' regword: mkentry' 0' regword:
-    268423153' 0' regprims: repl' entry' put, repl: exit,
-init exec
-def end immediate emitlit word hashpad mkentry
-exit exec bye dup drop swap over tor fromr add sub mul divmod and or xor shl shr eq lt key emit depth
+    0' latest' put, 0' state' put, 0' target' put,
+    eval' evalv' put, repl' entry' put,
+    def' 0' regword: end' 1' regword: imm' 1' regword:
+    word' 0' regword: hash' 0' regword: find' 0' regword:
+    findin' 0' regword: number' 0' regword: mkentry' 0' regword:
+    emitn' 0' regword: emitc' 0' regword: compex' 0' regword:
+    repl' 0' regword: getn' 0' regword: putn' 0' regword:
+    align' 0' regword: patchsix' 0' regword:
+    0' 0' regword: execstub' 0' regword:
+    4' begin! dup, 16' lt, if!
+        here' get, over: emitn: 0' emitn:
+        0' regword:
+        1' add,
+    repeat!
+    drop,
+    repl' tor, exit,
+init!
+def end immediate word hash find findin number mkentry emitn emitc compex repl
+getn putn align patch6
+exit exec
+dup drop swap tor fromr get put add nand shr lt sys
 
-def const
-    word hashpad 8@@ 16 add 0 mkentry
-    emitlit exit',
-end
+def not   dup nand end
+def and   nand not end
+def or    not swap not nand end
+def neg   not 1 add end
+def sub   neg add end
+def over  tor dup fromr swap end
+def rot   tor swap fromr swap end
+def rget  fromr fromr dup tor swap tor end
+def zeq   dup 0 lt swap 0 swap lt or not end
+def eq    sub zeq end
+def gt    swap lt end
+def ge    lt not end
+def le    gt not end
+def bye   0 sys end
+def key   1 sys end
+def emit  2 sys end
+def depth 3 sys end
 
-8  const here
-12 const state
-16 const latest
-20 const lastc
-28 const target
+def emitlit 1 emitn 5 emitn 2 get dup 6 add 2 put patch6 end
+def const word hash align 2 get 64 add 4 get 0 mkentry emitlit 0 emitn end
 
-def arena dup 8 add over !! 0 over 4 add !! target!! end
+1 const entry
+2 const here
+3 const state
+4 const latest
+5 const lastc
+6 const target
+7 const evalv
 
-def if      3, here@@ 0,, end immediate
-def then    here@@ swap !! end immediate
-def else    2, here@@ 0,, swap here@@ swap !! end immediate
-def begin   here@@ end immediate
-def until   3, ,, end immediate
-def again   2, ,, end immediate
-def while   3, here@@ 0,, end immediate
-def repeat  2, swap ,, here@@ swap !! end immediate
-def recurse 28, latest@@ 8 add @@ ,, end immediate
+def if      1 emitn 5 emitn here get dup 6 add here put 2 emitn end immediate
+def then    here get swap patch6 end immediate
+def else    0 emitlit 1 emitn 5 emitn here get dup 6 add here put 2 emitn swap here get swap patch6 end immediate
+def begin   here get end immediate
+def until   emitlit 2 emitn end immediate
+def again   0 emitlit emitlit 2 emitn end immediate
+def while   1 emitn 5 emitn here get dup 6 add here put 2 emitn end immediate
+def repeat  swap 0 emitlit emitlit 2 emitn here get swap patch6 end immediate
+def recurse latest get 2 add get emitlit 3 emitn end immediate
 
 def #
-    lastc@@ 10 eq if exit then
+    lastc get 10 eq if exit then
     begin key dup 10 eq swap 0 lt or until
 end immediate
 
-# Plain Forth core words
+# Stage 3: Complete 64-bit Forth stdlib, affixes, target arenas, and I/O
 
-def neg  0 swap sub end
-def zeq  0 eq end
-def gt   swap lt end
-def ge   lt zeq end
-def le   gt zeq end
-def div  divmod swap drop end
-def mod  divmod drop end
+def xor   over over nand tor or fromr and end
+def ult   over over xor 0 lt if swap drop 0 lt exit then lt end
+
+def shl
+    63 and
+    begin dup while swap dup add swap 1 sub repeat
+    drop
+end
+
+def mul
+    0 tor
+    begin dup while
+        dup 1 and if over fromr add tor then
+        swap dup add swap 1 shr
+    repeat
+    drop drop fromr
+end
+
+def emitlit
+    1 emitn
+    1 begin dup 16 lt while
+        dup 4 mul tor
+        over 1 rget 1 sub shl add rget shr zeq
+        if
+            1 sub emitn
+            fromr 4 sub
+            begin dup 0 ge while
+                tor dup rget shr emitn fromr 4 sub
+            repeat
+            drop drop exit
+        then
+        fromr drop 1 add
+    repeat
+    drop 15 emitn
+    60 begin dup 0 ge while
+        tor dup rget shr emitn fromr 4 sub
+    repeat
+    drop drop
+end
+
+def udivmod
+    dup zeq if 999999 get drop exit then
+    64 tor 0 tor 0
+    begin
+        dup add rot dup 63 shr swap dup add swap rot or
+        rot swap over over swap ult
+        if   fromr dup add tor
+        else over sub fromr dup add 1 or tor
+        then
+        fromr fromr 1 sub dup
+    while
+        tor tor
+    repeat
+    drop tor rot drop swap drop fromr
+end
+
+def divmod
+    over over xor 0 lt tor
+    over 0 lt tor
+    swap dup 0 lt if neg then
+    swap dup 0 lt if neg then
+    udivmod
+    fromr if swap neg swap then
+    fromr if neg then
+end
+
+def div divmod swap drop end
+def mod divmod drop end
+
+def var
+    align here get 4 shr dup 1 add 16 mul here put
+    word hash align here get 64 add latest get 0 mkentry
+    emitlit 0 emitn
+end
+
+def ['] word find 2 add get emitlit end immediate
+
+var xtf
+var affixt
+var tgtf
+var tdef
+var sstate
+
+def arena dup 2 add 16 mul over put 0 over 1 add put target put end
+def swaplat  target get 1 add dup get tor latest get swap put fromr latest put end
+def swaphere target get dup get tor here get swap put fromr here put end
+
+def affix
+    0 xtf put 0 affixt put 0 tgtf put
+    dup if
+        over over add 1 sub get
+        dup 64 eq if
+            drop 1 sub dup if over over add 1 sub get 64 eq if 1 sub then then
+            ['] get affixt put
+        else dup 33 eq if
+            drop 1 sub dup if over over add 1 sub get 33 eq if 1 sub then then
+            ['] put affixt put
+        else dup 44 eq if
+            drop 1 sub dup if
+                over over add 1 sub get 44 eq if
+                    1 sub ['] emitc affixt put
+                else ['] emitn affixt put then
+            else ['] emitn affixt put then
+        else drop
+        then then then
+    then
+    dup 1 gt if
+        over get 39 eq if
+            1 xtf put swap 1 add swap 1 sub
+        else over over add 1 sub get 39 eq if
+            1 xtf put 1 sub
+        then then
+    then
+    dup if
+        over get 46 eq if
+            1 tgtf put swap 1 add swap 1 sub
+        else over over add 1 sub get 46 eq if
+            1 tgtf put 1 sub
+        then then
+    then
+end
+
+def find2
+    hash dup latest get findin
+    dup if swap drop exit then
+    drop tgtf get if target get 1 add get findin exit then
+    drop 0
+end
+
+def eval2
+    dup 2 eq if over get 39 eq if
+        drop 1 add get
+        state get if emitlit then
+        exit
+    then then
+    affix
+    tgtf get if
+        swaplat state get zeq dup sstate put if swaphere then
+    then
+    dup if
+        over over find2 dup if
+            tor drop drop fromr
+            dup 2 add get
+            xtf get if
+                swap drop
+                state get if emitlit then
+            else
+                swap 3 add get 1 eq if exec else compex then
+            then
+        else
+            drop
+            xtf get zeq if over over number else 0 then
+            if
+                tor drop drop fromr
+                state get if emitlit then
+            else
+                drop drop 63 emit 10 emit
+                0 state put 0 affixt put
+                tdef get if 0 tdef put swaphere then
+            then
+        then
+    else
+        drop drop
+    then
+    affixt get dup if compex else drop then
+    tgtf get if
+        swaplat sstate get if
+            state get if 1 tdef put else swaphere then
+        else
+            tdef get if state get zeq if 0 tdef put swaphere then then
+        then
+    then
+end
+
+latest get 2 add get evalv put
 
 def print
     dup 0 lt if '- emit else neg then
     0 tor
     begin 10 divmod swap neg '0 add tor dup zeq until drop
-    begin fromr dup if emit 1 else drop 0 then while repeat
+    begin fromr dup while emit repeat drop
     32 emit
 end
 
