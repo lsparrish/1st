@@ -10,6 +10,10 @@
 20480 const. fixlbl
 24576 const. vp
 24577 vp.!!
+25600 const. opbuf
+26000 const. opptr
+26016 const. oplen
+26032 const. opseen
 
 def. var
     vp.@@ dup 1 add vp.!!
@@ -76,11 +80,31 @@ def. resolve
     drop
 .end
 
-def. ophash   # ( addr len -- h ) h=21385; h=(h<<2)+(h>>2)+c
-    21385 swap
+def. readops   # reads 16 op names into opbuf/opptr/oplen
+    opbuf.
+    0 begin dup 16 lt while
+        tor
+        dup rget opptr. add !!
+        word
+        dup rget oplen. add !!
+        begin dup while
+            1 sub tor
+            dup @@ rot
+            dup tor !!
+            1 add fromr 1 add
+            swap fromr
+        repeat
+        drop drop
+        fromr 1 add
+    repeat
+    drop drop
+.end
+
+def. ophash   # ( addr len seed -- h ) h=seed; h=(h<<2)+(h>>2)+c
+    swap
     begin dup while
         1 sub tor
-        dup 2 shl swap 2 shr add
+        dup dup add dup add swap 2 shr add
         over@ add
         swap 1 add swap
         fromr
@@ -88,14 +112,33 @@ def. ophash   # ( addr len -- h ) h=21385; h=(h<<2)+(h>>2)+c
     drop swap drop
 .end
 
-def. buildtable   # ( -- T ) computes 64-bit MPH table from the 16 op names
-    0
+def. tryseed   # ( seed -- ok ) -1 if all 16 ops map to distinct nibbles
+    tor
     0 begin dup 16 lt while
-        word ophash. 15 and 4 mul
+        dup opptr. add @@ over oplen. add @@ rget ophash. 15 and
+        opseen. add dup @@ rget eq if drop drop fromr drop 0 exit then
+        rget swap !!
+        1 add
+    repeat
+    drop fromr drop -1
+.end
+
+def. findseed   # ( -- seed ) smallest non-negative MPH seed for the 16 ops
+    0 begin dup 16 lt while -1 over opseen. add !! 1 add repeat drop
+    0 begin dup tryseed. zeq while
+        1 add
+        dup 1048576 lt zeq if 999999 get drop then
+    repeat
+.end
+
+def. buildtable   # ( seed -- T ) computes 64-bit MPH table from the 16 op names
+    tor 0
+    0 begin dup 16 lt while
+        dup opptr. add @@ over oplen. add @@ rget ophash. 15 and 4 mul
         over swap shl rot or swap
         1 add
     repeat
-    drop
+    drop fromr drop
 .end
 
 def. hexnib dup 9 gt 39 and add '0 add emit .end
@@ -119,6 +162,10 @@ var. suf_comma var. emitn   var. sh_loop  var. sh_done
 # =========================================================================
 # Assemble Stage 1 at org = 128
 # =========================================================================
+readops. exit lit zbranch exec dup drop swap tor fromr get put add nand shr lt sys
+findseed. const. opseed
+opseed. buildtable. const. optable
+
 org. pc.!! 0 fcnt.!!
 
 loop. L.
@@ -149,7 +196,7 @@ cmt_neof. L.
     cmt. branch.
 
 wrd. L.
-    21385 lit. swap.
+    opseed. lit. swap.
 wrd_loop. L.
     tor.
     dup. dup. add. dup. add.
@@ -174,9 +221,7 @@ wrd_loop. L.
 prim. L.
     drop.
     dup. add. dup. add.
-    buildtable.
-    exit lit zbranch exec dup drop swap tor fromr get put add nand shr lt sys
-    lit. swap. shr.
+    optable. lit. swap. shr.
     15 lit. nand. dup. nand.
     fromr.
     suf. branch.
