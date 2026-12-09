@@ -19,16 +19,25 @@ cmp line1.tmp s1_elf.tmp
 rm -f line1.tmp s1_vm.tmp s1_elf.tmp
 
 echo "[4/6] Running Forth core & edge-case tests..."
-out=$(printf '%s\n' \
-    '1 2 add print' \
-    '0 print' \
-    '42 print' \
-    '-42 print' \
-    '2147483647 print' \
-    '-2147483648 print' \
-    'def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end 10 fib print' \
-    '10 emit' | ./repl)
-expected="3 0 42 -42 2147483647 -2147483648 55 "
+out=$(./repl <<'EOF'
+1 2 add print
+0 print
+42 print
+-42 print
+2147483647 print
+-2147483648 print
+def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end 10 fib print
+'- print '0 print '' print '@ print ', print '. print 'a print
+def ch '- emit '0 emit '' emit ', emit '. emit 'a emit 32 emit end ch
+5 dup' exec add print 5 'dup exec add print
+def t1 7 'dup exec add end def t2 7 dup' exec add end t1 print t2 print
+def inc 1 add end 41 'inc exec print 41 inc' exec print
+'if if' eq print
+32768 arena def. dbl 2 mul .end 21 'dbl. exec print 21 dbl.' exec print
+10 emit
+EOF
+)
+expected="3 0 42 -42 2147483647 -2147483648 55 45 48 39 64 44 46 97 -0',.a 10 10 14 14 42 42 -1 42 42 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1

@@ -412,7 +412,7 @@ def. xlate-call
 
 # Translate one VM opcode ( op -- cont ), advancing cur_ip past any operands
 def. xlate-op
-    dup 32 ge over 128 lt and if 32 sub lit. 1 exit then
+    dup 32 sub 5 shr 3 lt if 32 sub lit. 1 exit then
     dup 0  eq if drop ret. 0 exit then
     dup 1  eq if drop cur_ip.@@ @@ slit. cur_ip.@@ 4 add cur_ip.!! 1 exit then
     dup 2  eq if drop cur_ip.@@ @@ 233 e1. dup add-fix. 0 e4. enqueue. 0 exit then
