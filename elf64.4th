@@ -1,278 +1,306 @@
-# elf64.4th - Pure-1st 64-bit native x86-64 ELF64 compiler, FFI builder, and self-hosting VM emitter
+# elf64.4th - Unified x86-64 ELF64 AOT compiler, FFI builder, and self-compiling JIT
 # Runs on 1st (vm.c + 1st.4th / ./repl).
 #
 # Usage:
-#   compile. <word>                      Compile plain 1st Forth word to ELF64 on stdout
+#   compile. <word>                      Compile 1st Forth word to ELF64 on stdout
 #   hook. <forth-word> <emitter-word>    Bind a Forth stub XT to a custom native emitter
-#   emit-repl.                           Emit standalone static Linux x86-64 ./repl binary on stdout
+#   compile-repl.                        Emit self-compiled JIT ./repl ELF64 on stdout
 #
-# Runtime register convention in AOT-compiled ELF:
+# Register convention in compiled ELF64:
 #   r14 = 64-bit data stack pointer ([r14-8] = TOS, grows upward)
 #   r12 = 64-bit data stack base (for depth)
-#   rbx = embedded VM mem[0..main_cells] base (8-byte cells)
-#   rsp = native return stack (16-byte aligned across all ccall invocations)
+#   rbx = VM mem[0..131071] base (8-byte cells)
+#   r15 = BC_MAP base (32-bit native VA per nibble addr)
+#   rsp = native return stack (16-byte aligned across ccall invocations)
 
 4096 arena
 
-4194304 const. va          # Base load virtual address (0x400000)
-65536   const. buf         # Scratch buffer for emitted ELF bytes (1 byte per cell)
-24576   const. vp          # Variable allocator pointer
-24577   vp.!!
+0x400000 const. va          # Base load virtual address
+def. ctx 0x4000 .end        # Translator context (cell 16384 in AOT, JIT_STATE_VA in JIT)
 
+# Relocatable context accessors (0..15 header, 16..143 hooks, 144..2191 wl, 2192..10383 fixups)
+def. v-addr  ctx. dup 0x20000 lt if add else swap 3 shl add then .end
+def. vget    v-addr. @@ .end
+def. vset    v-addr. !! .end
+
+# AOT-only ELF builder state (strictly in 27000..32767, disjoint from ctx and bc_map)
+27000 const. vp
+27001 vp.!!
 def. var
     vp.@@ dup 1 add vp.!!
     word hash align here@@ 64 add latest@@ 0 mkentry
     emitlit 0,
 .end
 
-# Dynamic ELF & AOT translator state
-var. pc        var. o_interp  var. o_strtab  var. sz_strtab
-var. o_symtab  var. o_hash    var. o_rela    var. o_dyn
-var. o_got     var. o_entry   var. n_imp
-var. o_mem     var. n_fix     var. wl_hd     var. wl_tl
-var. n_hook    var. cur_ip    var. main_here var. main_cells var. has_dyn
-var. p_rbx     var. p_r12
+var. o_interp  var. o_strtab  var. sz_strtab var. o_symtab  var. o_hash
+var. o_rela    var. o_dyn     var. o_got     var. o_entry   var. o_mem
+var. n_imp     var. has_dyn   var. main_here var. main_cells
+var. main_lat  var. p_rbx     var. p_r12     var. p_r15     var. p_exp
+var. p_jit     var. p_jitsz   var. o_bye     var. o_exp     var. o_jit
 
-# Fixed scratch tables (all cleanly disjoint from 4096 arena and 65536 ELF buf)
-25600 const. imp_str       # 32 x 1-cell .dynstr offsets
-25664 const. hooks         # 64 x 2-cell (bc_xt, emitter_xt) intrinsic hooks
-25800 const. wl            # 1024-cell worklist of bytecode target addrs
-26824 const. fixups        # 2048 x 2-cell (patch_pc, bc_target) rel32 fixups
-32768 const. bc_map        # 32768-cell map: bc_addr -> native pc (0 = untranslated)
+27200 const. imp_str        # 32 x 1-cell .dynstr offsets
+
+# --- Packed-byte buffer & 32-bit bc_map accessors ---------------------------
+def. b-addr
+    dup 7 and 3 shl tor 3 shr
+    1 vget. dup 0x20000 lt if add else swap 3 shl add then
+    fromr
+.end
+
+def. getb  b-addr. tor @@ fromr shr 0xff and .end
+
+def. putb
+    b-addr. tor
+    dup @@ 0xff rget shl not and
+    rot 0xff and fromr shl or
+    swap !!
+.end
+
+def. bc-addr
+    dup 1 and 5 shl tor 1 shr
+    3 vget. dup 0x20000 lt if add else swap 3 shl add then
+    fromr
+.end
+
+def. bc-get  bc-addr. tor @@ fromr shr 0xffffffff and .end
+
+def. bc-set
+    bc-addr. tor
+    dup @@ 0xffffffff rget shl not and
+    rot 0xffffffff and fromr shl or
+    swap !!
+.end
 
 # --- Byte emission helpers --------------------------------------------------
-def. e1   pc.@@ buf. add !!  pc.@@ 1 add pc.!! .end
-def. e2   dup 255 and e1.  8 shr 255 and e1. .end
-def. e4   4 begin dup while 1 sub tor dup 255 and e1. 8 shr fromr repeat drop drop .end
-def. e8   8 begin dup while 1 sub tor dup 255 and e1. 8 shr fromr repeat drop drop .end
-def. align8  begin pc.@@ 7 and while 0 e1. repeat .end
-def. align16 begin pc.@@ 15 and while 0 e1. repeat .end
+def. e1  0 vget. dup 1 add 0 vset. putb. .end
+def. e2  dup e1. 8 shr e1. .end
+def. e4  4 begin dup while 1 sub tor dup e1. 8 shr fromr repeat drop drop .end
+def. e8  8 begin dup while 1 sub tor dup e1. 8 shr fromr repeat drop drop .end
+def. align8   begin 0 vget. 7  and while 0 e1. repeat .end
+def. align16  begin 0 vget. 15 and while 0 e1. repeat .end
 
-def. p1  buf. add !! .end
-def. p2  over 255 and over buf. add !!  swap 8 shr 255 and swap 1 add buf. add !! .end
-def. p4  4 begin dup while 1 sub tor over 255 and over buf. add !! swap 8 shr swap 1 add fromr repeat drop drop drop .end
-def. p8  8 begin dup while 1 sub tor over 255 and over buf. add !! swap 8 shr swap 1 add fromr repeat drop drop drop .end
+def. p1  putb. .end
+def. p2  over over p1. swap 8 shr swap 1 add p1. .end
+def. p4  4 begin dup while 1 sub tor over over p1. swap 8 shr swap 1 add fromr repeat drop drop drop .end
+def. p8  8 begin dup while 1 sub tor over over p1. swap 8 shr swap 1 add fromr repeat drop drop drop .end
 
-# Emit raw ASCII from stdin up to '`' (96) + NUL terminator
-def. s0   begin key dup 96 eq if drop 0 e1. exit then e1. again .end
+def. s0  begin key dup 96 eq if drop 0 e1. exit then e1. again .end
 
 # --- Dynamic ELF64 header & import table builder ----------------------------
 def. dyn-begin
-    0 pc.!!
-    0 n_imp.!!
-    1 has_dyn.!!
-    0 o_mem.!!
-    # Reserve 288 bytes for Ehdr (64B) + 4 Phdrs (224B), patched in dyn-dump
+    0 0 vset.  0x2000 1 vset.  va. 2 vset.  0x8000 3 vset.
+    0 n_imp.!!  1 has_dyn.!!  0 o_mem.!!
     0 begin dup 288 lt while 0 e1. 1 add repeat drop
-    # .interp (28 bytes): "/lib64/ld-linux-x86-64.so.2\0"
-    pc.@@ o_interp.!!
+    0 vget. o_interp.!!
     47 e1. 108 e1. 105 e1. 98 e1. 54 e1. 52 e1. 47 e1.
     108 e1. 100 e1. 45 e1. 108 e1. 105 e1. 110 e1. 117 e1. 120 e1. 45 e1.
     120 e1. 56 e1. 54 e1. 45 e1. 54 e1. 52 e1. 46 e1. 115 e1. 111 e1. 46 e1. 50 e1. 0 e1.
     align8.
-    # .dynstr starts with mandatory empty string at index 0
-    pc.@@ o_strtab.!!
-    0 e1.
+    0 vget. o_strtab.!!  0 e1.
 .end
 
 def. need-lib  s0. .end
 
 def. imp-sym
-    pc.@@ o_strtab.@@ sub
+    0 vget. o_strtab.@@ sub
     n_imp.@@ imp_str. add !!
     s0.
     n_imp.@@ dup 1 add n_imp.!!
 .end
 
 def. dyn-end
-    pc.@@ o_strtab.@@ sub sz_strtab.!!
+    0 vget. o_strtab.@@ sub sz_strtab.!!
     align8.
-
-    # .dynsym: 1 null entry + n_imp global STT_FUNC undefined entries (24B each)
-    pc.@@ o_symtab.!!
-    0 e8. 0 e8. 0 e8.
+    0 vget. o_symtab.!!  0 e8. 0 e8. 0 e8.
     0 begin dup n_imp.@@ lt while
         dup imp_str. add @@ e4.
-        18 e1. 0 e1. 0 e2.
-        0 e8. 0 e8.
-        1 add
+        18 e1. 0 e1. 0 e2. 0 e8. 0 e8. 1 add
     repeat drop
-
-    # .hash: SysV hash table (nbucket=1, nchain=n_imp+1)
-    pc.@@ o_hash.!!
-    1 e4. n_imp.@@ 1 add e4. 0 e4.
+    0 vget. o_hash.!!  1 e4. n_imp.@@ 1 add e4. 0 e4.
     0 begin dup n_imp.@@ 1 add lt while 0 e4. 1 add repeat drop
     align8.
-
-    # .rela.dyn: n_imp R_X86_64_GLOB_DAT entries (24B each)
-    pc.@@ o_rela.!!
+    0 vget. o_rela.!!
     0 begin dup n_imp.@@ lt while
-        0 e8.
-        6 e4. dup 1 add e4.
-        0 e8.
-        1 add
+        0 e8. 6 e4. dup 1 add e4. 0 e8. 1 add
     repeat drop
-
-    # .dynamic: 10 Elf64_Dyn entries (160B)
-    pc.@@ o_dyn.!!
-    1  e8. 1 e8.                                # DT_NEEDED
-    4  e8. o_hash.@@   va. add e8.              # DT_HASH
-    5  e8. o_strtab.@@ va. add e8.              # DT_STRTAB
-    6  e8. o_symtab.@@ va. add e8.              # DT_SYMTAB
-    7  e8. o_rela.@@   va. add e8.              # DT_RELA
-    8  e8. n_imp.@@ 24 mul e8.                  # DT_RELASZ
-    9  e8. 24 e8.                               # DT_RELAENT
-    10 e8. sz_strtab.@@ e8.                     # DT_STRSZ
-    11 e8. 24 e8.                               # DT_SYMENT
-    0  e8. 0 e8.                                # DT_NULL
-
-    # .got: n_imp 8-byte slots (filled by ld-linux before _start)
-    pc.@@ o_got.!!
+    0 vget. o_dyn.!!
+    1  e8. 1 e8.
+    4  e8. o_hash.@@   va. add e8.
+    5  e8. o_strtab.@@ va. add e8.
+    6  e8. o_symtab.@@ va. add e8.
+    7  e8. o_rela.@@   va. add e8.
+    8  e8. n_imp.@@ 24 mul e8.
+    9  e8. 24 e8.
+    10 e8. sz_strtab.@@ e8.
+    11 e8. 24 e8.
+    0  e8. 0 e8.
+    0 vget. o_got.!!
     0 begin dup n_imp.@@ lt while
         dup 8 mul o_got.@@ add va. add
         over 24 mul o_rela.@@ add p8.
-        0 e8.
-        1 add
+        0 e8. 1 add
     repeat drop
 .end
 
 def. got-va  8 mul o_got.@@ add va. add .end
 
-def. dyn-dump
-    # Elf64_Ehdr @ 0
+def. phdr  # ( p_type p_flags p_offset p_vaddr p_filesz p_memsz p_align idx -- )
+    56 mul 64 add tor
+    rget 48 add p8.  rget 40 add p8.  rget 32 add p8.
+    dup rget 24 add p8.  rget 16 add p8.  rget 8  add p8.
+    rget 4  add p4.  fromr p4.
+.end
+
+def. ehdr  # ( phnum -- )
     127 0 p1. 69 1 p1. 76 2 p1. 70 3 p1. 2 4 p1. 1 5 p1. 1 6 p1.
     2 16 p2. 62 18 p2. 1 20 p4.
     o_entry.@@ va. add 24 p8.
-    64 32 p8.
-    64 52 p2. 56 54 p2. 4 56 p2.
-
-    # Phdr 0: PT_PHDR @ 64
-    6 64 p4. 4 68 p4. 64 72 p8.
-    64 va. add 80 p8. 64 va. add 88 p8.
-    224 96 p8. 224 104 p8. 8 112 p8.
-
-    # Phdr 1: PT_INTERP @ 120
-    3 120 p4. 4 124 p4. o_interp.@@ 128 p8.
-    o_interp.@@ va. add 136 p8. o_interp.@@ va. add 144 p8.
-    28 152 p8. 28 160 p8. 1 168 p8.
-
-    # Phdr 2: PT_LOAD (RWX, full file + 1 MiB VM heap + 64 KiB DS) @ 176
-    1 176 p4. 7 180 p4. 0 184 p8.
-    va. 192 p8. va. 200 p8.
-    pc.@@ 208 p8.
-    o_mem.@@ 1114112 add 216 p8.
-    4096 224 p8.
-
-    # Phdr 3: PT_DYNAMIC @ 232
-    2 232 p4. 6 236 p4. o_dyn.@@ 240 p8.
-    o_dyn.@@ va. add 248 p8. o_dyn.@@ va. add 256 p8.
-    160 264 p8. 160 272 p8. 8 280 p8.
-
-    0 begin dup pc.@@ lt while
-        dup buf. add @@ emit
-        1 add
-    repeat drop
+    64 32 p8. 64 52 p2. 56 54 p2. 56 p2.
 .end
 
-# --- 64-bit native x86-64 primitives (r14 = 64-bit DS pointer) --------------
-def. push-rax  73 e1. 137 e1. 6 e1. 73 e1. 131 e1. 198 e1. 8 e1. .end
-def. pop-rax   73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 6 e1. .end
+def. dump-elf
+    0 begin dup 0 vget. lt while dup getb. emit 1 add repeat drop
+.end
 
-def. lit    72 e1. 184 e1. e8. push-rax. .end
-def. dup    73 e1. 139 e1. 70 e1. 248 e1. push-rax. .end
-def. drop   73 e1. 131 e1. 238 e1. 8 e1. .end
-def. swap   73 e1. 139 e1. 70 e1. 248 e1. 73 e1. 135 e1. 70 e1. 240 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. over   73 e1. 139 e1. 70 e1. 240 e1. push-rax. .end
-def. rot    73 e1. 139 e1. 70 e1. 232 e1. 73 e1. 139 e1. 78 e1. 240 e1. 73 e1. 139 e1. 86 e1. 248 e1.
-            73 e1. 137 e1. 78 e1. 232 e1. 73 e1. 137 e1. 86 e1. 240 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. add    pop-rax. 73 e1. 1 e1. 70 e1. 248 e1. .end
-def. sub    pop-rax. 73 e1. 41 e1. 70 e1. 248 e1. .end
-def. and    pop-rax. 73 e1. 33 e1. 70 e1. 248 e1. .end
-def. or     pop-rax. 73 e1. 9  e1. 70 e1. 248 e1. .end
-def. xor    pop-rax. 73 e1. 49 e1. 70 e1. 248 e1. .end
-def. not    73 e1. 247 e1. 86 e1. 248 e1. .end
-def. neg    73 e1. 247 e1. 94 e1. 248 e1. .end
-def. nand   and. not. .end
-def. shl    73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 14 e1. 73 e1. 211 e1. 102 e1. 248 e1. .end
-def. shr    73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 14 e1. 73 e1. 211 e1. 110 e1. 248 e1. .end
-def. mul    73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 70 e1. 248 e1.
-            73 e1. 15 e1. 175 e1. 6 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. divmod 73 e1. 139 e1. 70 e1. 240 e1. 72 e1. 153 e1. 73 e1. 247 e1. 126 e1. 248 e1.
-            73 e1. 137 e1. 86 e1. 240 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. eq     pop-rax. 73 e1. 57 e1. 70 e1. 248 e1.
-            15 e1. 148 e1. 192 e1. 72 e1. 15 e1. 182 e1. 192 e1.
-            72 e1. 247 e1. 216 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. lt     pop-rax. 73 e1. 57 e1. 70 e1. 248 e1.
-            15 e1. 156 e1. 192 e1. 72 e1. 15 e1. 182 e1. 192 e1.
-            72 e1. 247 e1. 216 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. zeq    73 e1. 131 e1. 126 e1. 248 e1. 0 e1.
-            15 e1. 148 e1. 192 e1. 72 e1. 15 e1. 182 e1. 192 e1.
-            72 e1. 247 e1. 216 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. tor    pop-rax. 80 e1. .end
-def. fromr  88 e1. push-rax. .end
-def. ret    195 e1. .end
+# --- Symbolic x86-64 mini-encoder (r14 = 64-bit DS pointer) -----------------
+def. ds-       0x49 e1. 0x83 e1. 0xee e1. e1. .end
+def. ds+       0x49 e1. 0x83 e1. 0xc6 e1. e1. .end
+def. push-rax  0x49 e1. 0x89 e1. 0x06 e1. 8 ds+. .end
+def. pop-r     8 ds-. e1. 0x8b e1. e1. .end
+def. pop-rax   0x06 0x49 pop-r. .end
+def. pop-rcx   0x0e 0x49 pop-r. .end
+def. pop-rdx   0x16 0x49 pop-r. .end
+def. pop-rsi   0x36 0x49 pop-r. .end
+def. pop-rdi   0x3e 0x49 pop-r. .end
+def. pop-r8    0x06 0x4d pop-r. .end
+def. pop-r9    0x0e 0x4d pop-r. .end
+def. pop-r10   0x16 0x4d pop-r. .end
+def. push-s    8 ds-. 0x41 e1. 0xff e1. 0x36 e1. .end
 
-# --- SysV AMD64 register pops & Linux syscalls ------------------------------
-def. pop-rdi  73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 62 e1. .end
-def. pop-rsi  73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 54 e1. .end
-def. pop-rdx  73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 22 e1. .end
-def. pop-rcx  73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 139 e1. 14 e1. .end
-def. pop-r8   73 e1. 131 e1. 238 e1. 8 e1. 77 e1. 139 e1. 6  e1. .end
-def. pop-r9   73 e1. 131 e1. 238 e1. 8 e1. 77 e1. 139 e1. 14 e1. .end
-def. pop-r10  73 e1. 131 e1. 238 e1. 8 e1. 77 e1. 139 e1. 22 e1. .end
-def. push-s   73 e1. 131 e1. 238 e1. 8 e1. 65 e1. 255 e1. 54 e1. .end
+def. alu       pop-rax. 0x49 e1. e1. 0x46 e1. 0xf8 e1. .end
+def. unop      0x49 e1. 0xf7 e1. e1. 0xf8 e1. .end
+def. sh-op     pop-rcx. 0x49 e1. 0xd3 e1. e1. 0xf8 e1. .end
+def. set-tos   0x0f e1. e1. 0xc0 e1. 0x48 e1. 0x0f e1. 0xb6 e1. 0xc0 e1.
+               0x48 e1. 0xf7 e1. 0xd8 e1. 0x49 e1. 0x89 e1. 0x46 e1. 0xf8 e1. .end
 
-def. bye        pop-rdi. 184 e1. 231 e4. 15 e1. 5 e1. .end
-def. sys-open   pop-rdx. pop-rsi. pop-rdi. 184 e1. 2 e4. 15 e1. 5 e1. push-rax. .end
-def. sys-read   pop-rdx. pop-rsi. pop-rdi. 184 e1. 0 e4. 15 e1. 5 e1. push-rax. .end
-def. sys-write  pop-rdx. pop-rsi. pop-rdi. 184 e1. 1 e4. 15 e1. 5 e1. push-rax. .end
-def. sys-close  pop-rdi. 184 e1. 3 e4. 15 e1. 5 e1. push-rax. .end
-def. sys-fstat  pop-rsi. pop-rdi. 184 e1. 5 e4. 15 e1. 5 e1. push-rax. .end
-def. sys-clock  pop-rsi. pop-rdi. 184 e1. 228 e4. 15 e1. 5 e1. push-rax. .end
+def. lit       0x48 e1. 0xb8 e1. e8. push-rax. .end
+def. dup       0x49 e1. 0x8b e1. 0x46 e1. 0xf8 e1. push-rax. .end
+def. drop      8 ds-. .end
+def. swap      0x49 e1. 0x8b e1. 0x46 e1. 0xf8 e1.
+               0x49 e1. 0x87 e1. 0x46 e1. 0xf0 e1.
+               0x49 e1. 0x89 e1. 0x46 e1. 0xf8 e1. .end
+def. over      0x49 e1. 0x8b e1. 0x46 e1. 0xf0 e1. push-rax. .end
+def. rot       0x49 e1. 0x8b e1. 0x46 e1. 0xe8 e1.
+               0x49 e1. 0x8b e1. 0x4e e1. 0xf0 e1.
+               0x49 e1. 0x8b e1. 0x56 e1. 0xf8 e1.
+               0x49 e1. 0x89 e1. 0x4e e1. 0xe8 e1.
+               0x49 e1. 0x89 e1. 0x56 e1. 0xf0 e1.
+               0x49 e1. 0x89 e1. 0x46 e1. 0xf8 e1. .end
 
-def. emit   73 e1. 131 e1. 238 e1. 8 e1. 65 e1. 138 e1. 6 e1.
-            72 e1. 131 e1. 236 e1. 8 e1. 136 e1. 4 e1. 36 e1.
-            184 e1. 1 e4. 191 e1. 1 e4. 72 e1. 137 e1. 230 e1.
-            186 e1. 1 e4. 15 e1. 5 e1. 72 e1. 131 e1. 196 e1. 8 e1. .end
+def. add       0x01 alu. .end
+def. sub       0x29 alu. .end
+def. and       0x21 alu. .end
+def. or        0x09 alu. .end
+def. xor       0x31 alu. .end
+def. not       0x56 unop. .end
+def. neg       0x5e unop. .end
+def. nand      and. not. .end
+def. shl       0x66 sh-op. .end
+def. shr       0x6e sh-op. .end
+def. mul       8 ds-. 0x49 e1. 0x8b e1. 0x46 e1. 0xf8 e1.
+               0x49 e1. 0x0f e1. 0xaf e1. 0x06 e1.
+               0x49 e1. 0x89 e1. 0x46 e1. 0xf8 e1. .end
+def. divmod    0x49 e1. 0x8b e1. 0x46 e1. 0xf0 e1. 0x48 e1. 0x99 e1.
+               0x49 e1. 0xf7 e1. 0x7e e1. 0xf8 e1.
+               0x49 e1. 0x89 e1. 0x56 e1. 0xf0 e1.
+               0x49 e1. 0x89 e1. 0x46 e1. 0xf8 e1. .end
+def. eq        pop-rax. 0x49 e1. 0x39 e1. 0x46 e1. 0xf8 e1. 0x94 set-tos. .end
+def. lt        pop-rax. 0x49 e1. 0x39 e1. 0x46 e1. 0xf8 e1. 0x9c set-tos. .end
+def. zeq       0x49 e1. 0x83 e1. 0x7e e1. 0xf8 e1. 0 e1. 0x94 set-tos. .end
+def. tor       pop-rax. 0x50 e1. .end
+def. fromr     0x58 e1. push-rax. .end
+def. ret       0xc3 e1. .end
 
-def. key    72 e1. 131 e1. 236 e1. 8 e1.
-            49 e1. 192 e1. 49 e1. 255 e1. 72 e1. 137 e1. 230 e1.
-            186 e1. 1 e4. 15 e1. 5 e1.
-            72 e1. 131 e1. 248 e1. 1 e1.
-            15 e1. 182 e1. 4 e1. 36 e1.
-            72 e1. 199 e1. 194 e1. -1 e4.
-            72 e1. 15 e1. 69 e1. 194 e1.
-            72 e1. 131 e1. 196 e1. 8 e1.
-            push-rax. .end
+# --- Linux syscalls & SysV C FFI --------------------------------------------
+def. syscall   0xb8 e1. e4. 0x0f e1. 0x05 e1. .end
+def. bye       pop-rdi. 231 syscall. .end
+def. sys-open  pop-rdx. pop-rsi. pop-rdi. 2   syscall. push-rax. .end
+def. sys-read  pop-rdx. pop-rsi. pop-rdi. 0   syscall. push-rax. .end
+def. sys-write pop-rdx. pop-rsi. pop-rdi. 1   syscall. push-rax. .end
+def. sys-close pop-rdi.                   3   syscall. push-rax. .end
+def. sys-fstat pop-rsi. pop-rdi.          5   syscall. push-rax. .end
+def. sys-clock pop-rsi. pop-rdi.          228 syscall. push-rax. .end
 
-def. depth  76 e1. 137 e1. 240 e1.
-            76 e1. 41 e1. 224 e1.
-            72 e1. 193 e1. 232 e1. 3 e1.
-            push-rax. .end
+def. emit
+    8 ds-. 0x41 e1. 0x8a e1. 0x06 e1.
+    0x48 e1. 0x83 e1. 0xec e1. 8 e1.
+    0x88 e1. 0x04 e1. 0x24 e1.
+    0xbf e1. 1 e4. 0x48 e1. 0x89 e1. 0xe6 e1.
+    0xba e1. 1 e4. 1 syscall.
+    0x48 e1. 0x83 e1. 0xc4 e1. 8 e1.
+.end
 
-# --- SysV AMD64 C-call words (through GOT slot) -----------------------------
-def. go-call  85 e1. 72 e1. 137 e1. 229 e1. 72 e1. 131 e1. 228 e1. 240 e1.
-              65 e1. 255 e1. 18 e1. 72 e1. 137 e1. 236 e1. 93 e1. push-rax. .end
+def. key
+    0x48 e1. 0x83 e1. 0xec e1. 8 e1.
+    0x31 e1. 0xc0 e1. 0x31 e1. 0xff e1.
+    0x48 e1. 0x89 e1. 0xe6 e1. 0xba e1. 1 e4. 0x0f e1. 0x05 e1.
+    0x48 e1. 0x83 e1. 0xf8 e1. 1 e1.
+    0x0f e1. 0xb6 e1. 0x04 e1. 0x24 e1.
+    0x48 e1. 0xc7 e1. 0xc2 e1. -1 e4.
+    0x48 e1. 0x0f e1. 0x45 e1. 0xc2 e1.
+    0x48 e1. 0x83 e1. 0xc4 e1. 8 e1.
+    push-rax.
+.end
 
-def. ccall0   lit. pop-r10. go-call. .end
-def. ccall1   lit. pop-r10. pop-rdi. go-call. .end
-def. ccall2   lit. pop-r10. pop-rsi. pop-rdi. go-call. .end
-def. ccall3   lit. pop-r10. pop-rdx. pop-rsi. pop-rdi. go-call. .end
+def. depth
+    0x4c e1. 0x89 e1. 0xf0 e1.
+    0x4c e1. 0x29 e1. 0xe0 e1.
+    0x48 e1. 0xc1 e1. 0xe8 e1. 3 e1.
+    push-rax.
+.end
 
+def. go-call   0x55 e1. 0x48 e1. 0x89 e1. 0xe5 e1. 0x48 e1. 0x83 e1. 0xe4 e1. 0xf0 e1.
+               0x41 e1. 0xff e1. 0x12 e1. 0x48 e1. 0x89 e1. 0xec e1. 0x5d e1. push-rax. .end
+def. ccall0    lit. pop-r10. go-call. .end
+def. ccall1    lit. pop-r10. pop-rdi. go-call. .end
+def. ccall2    lit. pop-r10. pop-rsi. pop-rdi. go-call. .end
+def. ccall3    lit. pop-r10. pop-rdx. pop-rsi. pop-rdi. go-call. .end
 def. ccall11
     lit. pop-r10.
-    85 e1. 72 e1. 137 e1. 229 e1. 72 e1. 131 e1. 228 e1. 240 e1.
-    72 e1. 131 e1. 236 e1. 8 e1.
+    0x55 e1. 0x48 e1. 0x89 e1. 0xe5 e1. 0x48 e1. 0x83 e1. 0xe4 e1. 0xf0 e1.
+    0x48 e1. 0x83 e1. 0xec e1. 8 e1.
     push-s. push-s. push-s. push-s. push-s.
     pop-r9. pop-r8. pop-rcx. pop-rdx. pop-rsi. pop-rdi.
-    65 e1. 255 e1. 18 e1.
-    72 e1. 137 e1. 236 e1. 93 e1. push-rax.
+    0x41 e1. 0xff e1. 0x12 e1.
+    0x48 e1. 0x89 e1. 0xec e1. 0x5d e1. push-rax.
 .end
 
-# --- Dual-mode VM cell access (rax < 131072 -> rbx + rax*8, else raw VA) ----
-def. vm-addr  72 e1. 61 e1. 131072 e4. 115 e1. 4 e1. 72 e1. 141 e1. 4 e1. 195 e1. .end
-def. vm-get   73 e1. 139 e1. 70 e1. 248 e1. vm-addr. 72 e1. 139 e1. 0 e1. 73 e1. 137 e1. 70 e1. 248 e1. .end
-def. vm-put   73 e1. 131 e1. 238 e1. 16 e1. 73 e1. 139 e1. 70 e1. 8 e1. vm-addr. 73 e1. 139 e1. 14 e1. 72 e1. 137 e1. 8 e1. .end
+# --- VM cell access & JIT-invalidating putn ---------------------------------
+def. vm-addr   0x48 e1. 0x3d e1. 131072 e4. 0x73 e1. 4 e1. 0x48 e1. 0x8d e1. 0x04 e1. 0xc3 e1. .end
+def. vm-get    0x49 e1. 0x8b e1. 0x46 e1. 0xf8 e1. vm-addr. 0x48 e1. 0x8b e1. 0x00 e1. 0x49 e1. 0x89 e1. 0x46 e1. 0xf8 e1. .end
+def. vm-put    16 ds-. 0x49 e1. 0x8b e1. 0x46 e1. 0x08 e1. vm-addr. 0x49 e1. 0x8b e1. 0x0e e1. 0x48 e1. 0x89 e1. 0x08 e1. .end
+
+def. jit-putn
+    16 ds-.
+    0x49 e1. 0x8b e1. 0x56 e1. 0x08 e1.        # mov rdx, [r14+8] (addr)
+    0x49 e1. 0x8b e1. 0x06 e1.                  # mov rax, [r14]   (nib)
+    0x83 e1. 0xe0 e1. 15 e1.                    # and eax, 15
+    0x48 e1. 0x81 e1. 0xfa e1. 0x200000 e4.     # cmp rdx, 0x200000
+    0x73 e1. 8 e1.                              # jae +8
+    0x41 e1. 0xc7 e1. 0x04 e1. 0x97 e1. 0 e4.   # mov dword [r15 + rdx*4], 0
+    0x48 e1. 0x89 e1. 0xd1 e1.                  # mov rcx, rdx
+    0xf7 e1. 0xd1 e1.                           # not ecx
+    0x83 e1. 0xe1 e1. 15 e1.                    # and ecx, 15
+    0xc1 e1. 0xe1 e1. 2 e1.                     # shl ecx, 2
+    0x48 e1. 0xc1 e1. 0xea e1. 4 e1.            # shr rdx, 4
+    0x48 e1. 0x8d e1. 0x3c e1. 0xd3 e1.         # lea rdi, [rbx + rdx*8]
+    0x41 e1. 0xb8 e1. 15 e4.                    # mov r8d, 15
+    0x49 e1. 0xd3 e1. 0xe0 e1.                  # shl r8, cl
+    0x49 e1. 0xf7 e1. 0xd0 e1.                  # not r8
+    0x4c e1. 0x21 e1. 0x07 e1.                  # and [rdi], r8
+    0x48 e1. 0xd3 e1. 0xe0 e1.                  # shl rax, cl
+    0x48 e1. 0x09 e1. 0x07 e1.                  # or [rdi], rax
+.end
 
 # --- Dictionary lookup & intrinsic hooks ------------------------------------
 def. find-dict
@@ -292,28 +320,32 @@ def. find-main  target@@ 1 add @@ find-dict. .end
 def. find-tgt   latest@@ find-dict. .end
 
 def. add-hook
-    n_hook.@@ 2 mul hooks. add
-    dup tor 1 add !!
-    fromr !!
-    n_hook.@@ 1 add n_hook.!!
+    8 vget. 2 mul 16 add
+    dup tor 1 add vset.
+    fromr vset.
+    8 vget. 1 add 8 vset.
 .end
 
 def. hook  find-main. find-tgt. add-hook. .end
 
 def. find-hook
     tor
-    0 begin dup n_hook.@@ lt while
-        dup 2 mul hooks. add
-        dup @@ fromr dup tor eq if
-            1 add @@ swap drop fromr drop exit
+    0 begin dup 8 vget. lt while
+        dup 2 mul 16 add
+        dup vget. fromr dup tor eq if
+            1 add vget. swap drop fromr drop exit
         then
         drop 1 add
     repeat
     drop fromr drop 0
 .end
 
-0 n_hook.!!
-def. _bye 0 lit. bye. .end
+def. run-hook  dup drop exec .end
+def. _call-rax pop-rax. 0xff e1. 0xd0 e1. .end
+def. _bye      0 lit. bye. .end
+def. _jit-ctx  0x48 e1. 0x8d e1. 0x83 e1. 0x910000 e4. push-rax. .end
+
+0 8 vset.
 'not    'not.    add-hook.
 'and    'and.    add-hook.
 'or     'or.     add-hook.
@@ -332,100 +364,109 @@ def. _bye 0 lit. bye. .end
 'emit   'emit.   add-hook.
 'depth  'depth.  add-hook.
 
-# --- 16-op nibble-stream AOT translator -------------------------------------
+# --- 16-op nibble-stream AOT/JIT translator ---------------------------------
 def. get-nib
     dup 4 shr @@ swap 15 and 15 swap sub 4 mul shr 15 and
 .end
 
 def. dec-lit
-    cur_ip.@@ get-nib. 1 add
-    cur_ip.@@ 1 add cur_ip.!!
+    7 vget. get-nib. 1 add
+    7 vget. 1 add 7 vset.
     0 over
     begin dup while
         1 sub tor
-        4 shl cur_ip.@@ get-nib. or
-        cur_ip.@@ 1 add cur_ip.!!
+        4 shl 7 vget. get-nib. or
+        7 vget. 1 add 7 vset.
         fromr
     repeat drop
     swap dup 16 lt if
         4 mul tor
-        dup 1 rget 1 sub shl and if
-            -1 fromr shl or
-        else
-            fromr drop
-        then
-    else
-        drop
-    then
+        dup 1 rget 1 sub shl and if -1 fromr shl or else fromr drop then
+    else drop then
 .end
 
 def. add-fix
-    n_fix.@@ 2 mul fixups. add
-    pc.@@ over !!
-    1 add !!
-    n_fix.@@ 1 add n_fix.!!
+    4 vget. 2 mul 2192 add
+    0 vget. over vset.
+    1 add vset.
+    4 vget. 1 add 4 vset.
 .end
 
 def. enqueue
-    dup bc_map. add @@ if drop exit then
-    wl_tl.@@ wl. add !!
-    wl_tl.@@ 1 add wl_tl.!!
+    dup bc-get. if drop exit then
+    6 vget. 144 add vset.
+    6 vget. 1 add 6 vset.
+.end
+
+def. is-main-xt
+    dup zeq if exit then
+    tor main_lat.@@
+    begin dup while
+        dup 2 add @@ rget eq if drop fromr drop -1 exit then
+        @@
+    repeat
+    fromr drop
 .end
 
 def. xlate-call
-    dup find-hook. dup if
-        swap drop exec exit
+    dup find-hook. dup if swap drop run-hook. exit then
+    drop
+    dup bc-get. dup if
+        swap drop
+        0xe8 e1. 2 vget. 0 vget. add 4 add sub e4. exit
     then
     drop
-    232 e1. dup add-fix. 0 e4. enqueue.
+    0xe8 e1. dup add-fix. 0 e4. enqueue.
 .end
 
 def. emit-jcc0
-    73 e1. 131 e1. 238 e1. 8 e1. 73 e1. 131 e1. 62 e1. 0 e1.
-    15 e1. 132 e1. dup add-fix. 0 e4. enqueue.
+    8 ds-. 0x49 e1. 0x83 e1. 0x3e e1. 0 e1.
+    0x0f e1. 0x84 e1. dup add-fix. 0 e4. enqueue.
 .end
 
 def. emit-sys
     dup 0 eq if drop 0 lit. bye. 0 exit then
-    dup 1 eq if drop key. 1 exit then
-    dup 2 eq if drop emit. 1 exit then
-    dup 3 eq if drop depth. 1 exit then
-    drop 15 e1. 11 e1. 0
+    dup 1 eq if drop key.       1 exit then
+    dup 2 eq if drop emit.      1 exit then
+    dup 3 eq if drop depth.     1 exit then
+    drop 0x0f e1. 0x0b e1. 0
 .end
 
+def. rel-call  0xe8 e1. 2 vget. 0 vget. add 4 add sub e4. .end
+def. rel-jmp   0xe9 e1. 2 vget. 0 vget. add 4 add sub e4. .end
+
 def. xlate-op
-    cur_ip.@@ get-nib.
-    cur_ip.@@ 1 add cur_ip.!!
+    7 vget. get-nib. 7 vget. 1 add 7 vset.
     dup 0 eq if drop ret. 0 exit then
     dup 1 eq if
         drop dec-lit.
-        cur_ip.@@ get-nib.
-        dup 3 eq if
-            drop cur_ip.@@ 1 add cur_ip.!!
-            xlate-call. 1 exit
-        then
-        dup 2 eq if
-            drop cur_ip.@@ 1 add cur_ip.!!
-            emit-jcc0. 1 exit
-        then
-        dup 15 eq if
-            drop cur_ip.@@ 1 add cur_ip.!!
-            emit-sys. exit
-        then
+        7 vget. get-nib.
+        dup 3  eq if drop 7 vget. 1 add 7 vset. xlate-call. 1 exit then
+        dup 2  eq if drop 7 vget. 1 add 7 vset. emit-jcc0.  1 exit then
+        dup 15 eq if drop 7 vget. 1 add 7 vset. emit-sys.     exit then
         over zeq swap 1 eq and if
-            cur_ip.@@ tor
-            cur_ip.@@ 1 add cur_ip.!!
-            dec-lit.
-            cur_ip.@@ get-nib. 2 eq if
+            7 vget. tor 7 vget. 1 add 7 vset. dec-lit.
+            7 vget. get-nib. 2 eq if
                 fromr drop swap drop
-                cur_ip.@@ 1 add cur_ip.!!
-                233 e1. dup add-fix. 0 e4. enqueue.
+                7 vget. 1 add 7 vset.
+                0xe9 e1. dup add-fix. 0 e4. enqueue.
                 0 exit
             then
-            drop fromr cur_ip.!!
+            drop fromr 7 vset.
         then
+        12 vget. zeq if dup is-main-xt. if dup enqueue. then then
         lit. 1 exit
     then
+    dup 2  eq if
+        drop
+        16 ds-.
+        0x49 e1. 0x83 e1. 0x3e e1. 0 e1.
+        0x75 e1. 9 e1.
+        0x49 e1. 0x8b e1. 0x46 e1. 0x08 e1.
+        10 vget. rel-jmp.
+        1 exit
+    then
+    dup 3  eq if drop 9  vget. rel-call. 1 exit then
     dup 4  eq if drop dup.    1 exit then
     dup 5  eq if drop drop.   1 exit then
     dup 6  eq if drop swap.   1 exit then
@@ -437,239 +478,217 @@ def. xlate-op
     dup 12 eq if drop nand.   1 exit then
     dup 13 eq if drop shr.    1 exit then
     dup 14 eq if drop lt.     1 exit then
-    drop 15 e1. 11 e1. 0
+    drop 11 vget. rel-call. 1
 .end
 
 def. xlate-from
-    cur_ip.!!
+    7 vset.
     begin
-        cur_ip.@@ bc_map. add @@ if
-            233 e1. cur_ip.@@ bc_map. add @@ pc.@@ 4 add sub e4.
-            exit
-        then
-        pc.@@ cur_ip.@@ bc_map. add !!
+        7 vget. bc-get. dup if rel-jmp. exit then
+        drop
+        2 vget. 0 vget. add 7 vget. bc-set.
         xlate-op.
     while repeat
 .end
 
-def. default-dyn
-    dyn-begin.
-    108 e1. 105 e1. 98 e1. 99 e1. 46 e1. 115 e1. 111 e1. 46 e1. 54 e1. 0 e1.
-    dyn-end.
+def. resolve-fix
+    0 begin dup 4 vget. lt while
+        dup 2 mul 2192 add
+        dup vget. swap 1 add vget.
+        bc-get.
+        over 2 vget. add 4 add sub
+        swap p4.
+        1 add
+    repeat drop
+.end
+
+def. drain-wl
+    begin 5 vget. 6 vget. lt while
+        5 vget. 144 add vget.
+        5 vget. 1 add 5 vset.
+        dup bc-get. if drop else xlate-from. then
+    repeat
+.end
+
+def. jit-compile  # ( xt -- native_va )
+    0 4 vset.  0 5 vset.  0 6 vset.
+    dup enqueue.
+    drain-wl.
+    resolve-fix.
+    bc-get.
+.end
+
+# --- Unified ELF prologue, exports, and AOT/JIT builders --------------------
+def. emit-stubs
+    2 vget. 0 vget. add 9 vset.
+    pop-rax.
+    2 vget. 0 vget. add 10 vset.
+    0x48 e1. 0x85 e1. 0xc0 e1.                  # test rax, rax
+    0x0f e1. 0x84 e1. o_bye.@@ 2 vget. 0 vget. add 4 add sub e4. # jz o_bye
+    0x41 e1. 0x8b e1. 0x0c e1. 0x87 e1.        # mov ecx, [r15 + rax*4]
+    0x85 e1. 0xc9 e1.                           # test ecx, ecx
+    0x74 e1. 2 e1.                              # jz +2
+    0xff e1. 0xe1 e1.                           # jmp rcx
+    12 vget. if
+        push-rax.
+        0xe8 e1. 'jit-compile. add-fix. 0 e4.
+        pop-rax.
+        0xff e1. 0xe0 e1.                       # jmp rax
+    else
+        0x0f e1. 0x0b e1.                       # ud2
+    then
+
+    # o_sys: dynamic sys dispatcher
+    2 vget. 0 vget. add 11 vset.
+    pop-rax.
+    0x48 e1. 0x85 e1. 0xc0 e1.
+    0x0f e1. 0x84 e1. o_bye.@@ 2 vget. 0 vget. add 4 add sub e4.
+    0x48 e1. 0x83 e1. 0xf8 e1. 1 e1. 0x75 e1. 0 vget. 0 e1. key.   ret.  0 vget. over 1 add sub swap p1.
+    0x48 e1. 0x83 e1. 0xf8 e1. 2 e1. 0x75 e1. 0 vget. 0 e1. emit.  ret.  0 vget. over 1 add sub swap p1.
+    0x48 e1. 0x83 e1. 0xf8 e1. 3 e1. 0x75 e1. 0 vget. 0 e1. depth. ret.  0 vget. over 1 add sub swap p1.
+    0x0f e1. 0x0b e1.
+.end
+
+def. init-aot
+    has_dyn.@@ zeq if
+        0 0 vset.  0x2000 1 vset.  va. 2 vset.  0x8000 3 vset.
+        0 begin dup 120 lt while 0 e1. 1 add repeat drop
+    then
+    target@@ @@ main_here.!!
+    main_here.@@ 15 add 4 shr main_cells.!!
+    target@@ 1 add @@ main_lat.!!
+    0 begin dup 0x10000 lt while 0 over 0x8000 add !! 1 add repeat drop
+    0 4 vset.  0 5 vset.  0 6 vset.
+
+    # _start: rbx=MEM_VA, r12=r14=DS_VA, r15=BC_MAP_VA
+    0 vget. o_entry.!!
+    0x48 e1. 0xbb e1. 0 vget. p_rbx.!! 0 e8.
+    0x49 e1. 0xbc e1. 0 vget. p_r12.!! 0 e8.
+    0x4d e1. 0x89 e1. 0xe6 e1.
+    0x49 e1. 0xbf e1. 0 vget. p_r15.!! 0 e8.
+
+    # Unpack exports into [r15 + xt*4]
+    0x48 e1. 0x8d e1. 0x35 e1. 0 vget. p_exp.!! 0 e4.
+    0xad e1. 0x85 e1. 0xc0 e1. 0x74 e1. 9 e1.
+    0x89 e1. 0xc1 e1. 0xad e1. 0x41 e1. 0x89 e1. 0x04 e1. 0x8f e1.
+    0xeb e1. 0xf2 e1.
+
+    # Optional JIT state copy into [rbx + 0x910000]
+    12 vget. if
+        0x48 e1. 0x8d e1. 0x35 e1. 0 vget. p_jit.!!   0 e4.
+        0x48 e1. 0x8d e1. 0xbb e1. 0x910000 e4.
+        0xb9 e1.                   0 vget. p_jitsz.!! 0 e4.
+        0xf3 e1. 0x48 e1. 0xa5 e1.
+    then
+
+    0xe8 e1. dup add-fix. 0 e4. enqueue.
+    2 vget. 0 vget. add o_bye.!!
+    0x31 e1. 0xff e1. 0xb8 e1. 231 e4. 0x0f e1. 0x05 e1.
+    emit-stubs.
+.end
+
+def. finish-elf  # ( memsz_extra -- )
+    tor
+    align8.
+    0 vget. o_exp.!!
+    main_lat.@@
+    begin dup while
+        dup 2 add @@ dup if
+            dup bc-get. dup if
+                swap e4. e4.
+            else drop drop then
+        else drop then
+        @@
+    repeat drop
+    0 e4.
+    o_exp.@@ p_exp.@@ 4 add sub p_exp.@@ p4.
+
+    align16.
+    0 vget. o_mem.!!
+    0 begin dup main_cells.@@ lt while
+        12 vget. if
+            dup 2 eq if main_here.@@
+            else dup 4 eq if main_lat.@@
+            else dup 6 eq if 0
+            else dup @@
+            then then then
+        else dup @@ then
+        e8. 1 add
+    repeat drop
+
+    o_mem.@@ va. add
+    dup p_rbx.@@ p8.
+    dup 0x100000 add p_r12.@@ p8.
+    dup 0x110000 add p_r15.@@ p8.
+    12 vget. if
+        dup 0x950000 add dup o_jit.@@ 8 add p8. o_jit.@@ 16 add p8.
+        dup 0x110000 add o_jit.@@ 24 add p8.
+    then
+    drop
+
+    has_dyn.@@ if
+        4 ehdr.
+        6 4 64 64 va. add 224 224 8 0 phdr.
+        3 4 o_interp.@@ dup va. add 28 28 1 1 phdr.
+        1 7 0 va. 0 vget. o_mem.@@ fromr add 4096 2 phdr.
+        2 6 o_dyn.@@ dup va. add 160 160 8 3 phdr.
+    else
+        1 ehdr.
+        1 7 0 va. 0 vget. o_mem.@@ fromr add 4096 0 phdr.
+    then
+    dump-elf.
+    0 has_dyn.!!
 .end
 
 # Drop-in AOT compiler: compile. <word> -> standalone 64-bit x86-64 ELF64 on stdout
 def. compile
-    find-main.
-    dup zeq if drop exit then
-    has_dyn.@@ zeq if default-dyn. then
-    target@@ @@ dup main_here.!! 15 add 4 shr main_cells.!!
-    0 begin dup main_here.@@ lt while
-        dup bc_map. add 0 swap !!
+    find-main. dup zeq if drop exit then
+    0 12 vset.
+    init-aot.
+    drain-wl.
+    resolve-fix.
+    0x210000 finish-elf.
+.end
+
+# Self-compiling JIT REPL emitter: compile-repl. -> standalone ./repl ELF64 on stdout
+def. compile-repl
+    0 has_dyn.!!  1 12 vset.
+    8 vget. tor
+    'putn     'jit-putn. add-hook.
+    8 vget. tor
+    'ctx.     '_jit-ctx.  add-hook.
+    'run-hook. '_call-rax. add-hook.
+
+    'repl init-aot.
+    'jit-compile. enqueue.
+    main_lat.@@
+    begin dup while
+        dup 2 add @@ dup if enqueue. else drop then
+        @@
+    repeat drop
+    0 begin dup rget lt while
+        dup 2 mul 17 add vget. enqueue.
         1 add
     repeat drop
-    0 n_fix.!! 0 wl_hd.!! 0 wl_tl.!!
-    # _start: rbx = MEM_VA, r12 = r14 = DS_VA, call entry, exit 0
-    pc.@@ o_entry.!!
-    72 e1. 187 e1. pc.@@ p_rbx.!! 0 e8.
-    73 e1. 188 e1. pc.@@ p_r12.!! 0 e8.
-    77 e1. 137 e1. 230 e1.
-    232 e1. dup add-fix. 0 e4.
-    enqueue.
-    0 lit. bye.
-    begin wl_hd.@@ wl_tl.@@ lt while
-        wl_hd.@@ wl. add @@
-        wl_hd.@@ 1 add wl_hd.!!
-        dup bc_map. add @@ if drop else xlate-from. then
-    repeat
-    0 begin dup n_fix.@@ lt while
-        dup 2 mul fixups. add
-        dup @@ swap 1 add @@
-        bc_map. add @@
-        over 4 add sub
-        swap p4.
-        1 add
-    repeat drop
+    drain-wl.
+    resolve-fix.
+
     align8.
-    pc.@@ o_mem.!!
-    0 begin dup main_cells.@@ lt while
-        dup @@ e8.
+    0 vget. o_jit.!!
+    o_jit.@@ p_jit.@@ 4 add sub p_jit.@@ p4.
+    0 e8. 0 e8. 0 e8. 0 e8.
+    0 e8. 0 e8. 0 e8. 0 e8.
+    rget e8.
+    9 vget. e8. 10 vget. e8. 11 vget. e8. 1 e8. 0 e8. 0 e8. 0 e8.
+    0 begin dup rget lt while
+        dup 2 mul 16 add
+        dup vget. e8.
+        1 add vget. bc-get. e8.
         1 add
     repeat drop
-    o_mem.@@ va. add p_rbx.@@ p8.
-    o_mem.@@ va. add 1048576 add p_r12.@@ p8.
-    dyn-dump.
-    0 has_dyn.!!
+    16 fromr 2 mul add p_jitsz.@@ p4.
+
+    0xB50000 finish-elf.
+    fromr 8 vset.
+    0 12 vset.
 .end
-
-# --- Self-hosting static x86-64 ./repl ELF64 emitter (no C) ---------------
-var. p_rs     var. p_tab    var. p_halt   var. p_fnib   var. l_next
-var. l_fnib   var. l_loop   var. l_bye    var. l_key    var. l_emit
-var. l_tab    var. p_l0     var. p_l1     var. p_l2     var. p_l3
-16384 const. htab
-
-def. jrel  233 e1. pc.@@ 4 add sub e4. .end
-def. cfnb  232 e1. l_fnib.@@ pc.@@ 4 add sub e4. .end
-
-def. emit-repl
-    target@@ @@ dup main_here.!! 15 add 4 shr main_cells.!!
-    0 pc.!!
-    0 begin dup 120 lt while 0 e1. 1 add repeat drop
-
-    # _start @ 120: rbx=MEM_VA, r14=r12=DS_VA, r15=RS_VA, r10=L_tab, rsi=[rbx+8]
-    72 e1. 187 e1. pc.@@ p_rbx.!! 0 e8.
-    73 e1. 190 e1. pc.@@ p_r12.!! 0 e8.
-    77 e1. 137 e1. 244 e1.
-    73 e1. 191 e1. pc.@@ p_rs.!!  0 e8.
-    76 e1. 141 e1. 21 e1. pc.@@ p_tab.!! 0 e4.
-    72 e1. 139 e1. 115 e1. 8 e1.
-    73 e1. 199 e1. 7 e1. 0 e4. 73 e1. 131 e1. 199 e1. 8 e1.
-
-    # L_next: test rsi, rsi; jz L_bye; call fetch_nib; jmp r10 + tab[eax]
-    pc.@@ l_next.!!
-    72 e1. 133 e1. 246 e1. 15 e1. 132 e1. pc.@@ p_halt.!! 0 e4.
-    232 e1. pc.@@ p_fnib.!! 0 e4.
-    73 e1. 15 e1. 191 e1. 4 e1. 66 e1. 76 e1. 1 e1. 208 e1. 255 e1. 224 e1.
-
-    # fetch_nib: eax = nib(rsi++)
-    pc.@@ l_fnib.!!
-    72 e1. 137 e1. 242 e1.
-    72 e1. 193 e1. 234 e1. 4 e1.
-    72 e1. 139 e1. 4 e1. 211 e1.
-    137 e1. 241 e1. 131 e1. 225 e1. 15 e1. 131 e1. 241 e1. 15 e1. 193 e1. 225 e1. 2 e1.
-    72 e1. 211 e1. 232 e1. 131 e1. 224 e1. 15 e1.
-    72 e1. 255 e1. 198 e1. 195 e1.
-
-    # 0 exit
-    pc.@@ htab. 0 add !!
-    73 e1. 131 e1. 239 e1. 8 e1. 73 e1. 139 e1. 55 e1. l_next.@@ jrel.
-
-    # 1 lit: n = nib(rsi++) + 1, read n nibbles into r9, sign-extend, push r9
-    pc.@@ htab. 1 add !!
-    cfnb.
-    68 e1. 141 e1. 64 e1. 1 e1.
-    69 e1. 137 e1. 195 e1.
-    69 e1. 49 e1. 201 e1.
-    pc.@@ l_loop.!!
-    cfnb.
-    73 e1. 193 e1. 225 e1. 4 e1.
-    73 e1. 9 e1. 193 e1.
-    65 e1. 255 e1. 200 e1.
-    15 e1. 133 e1. l_loop.@@ pc.@@ 4 add sub e4.
-    185 e1. 16 e4.
-    68 e1. 41 e1. 217 e1.
-    193 e1. 225 e1. 2 e1.
-    73 e1. 211 e1. 225 e1.
-    73 e1. 211 e1. 249 e1.
-    77 e1. 137 e1. 14 e1.
-    73 e1. 131 e1. 198 e1. 8 e1.
-    l_next.@@ jrel.
-
-    # 2 zbranch: ( cond target -- )
-    pc.@@ htab. 2 add !!
-    73 e1. 131 e1. 238 e1. 16 e1.
-    73 e1. 131 e1. 62 e1. 0 e1.
-    73 e1. 15 e1. 68 e1. 118 e1. 8 e1.
-    l_next.@@ jrel.
-
-    # 3 exec
-    pc.@@ htab. 3 add !!
-    pop-rax. 73 e1. 137 e1. 55 e1. 73 e1. 131 e1. 199 e1. 8 e1. 72 e1. 137 e1. 198 e1. l_next.@@ jrel.
-
-    # 4..8 stack
-    pc.@@ htab. 4 add !!  dup.   l_next.@@ jrel.
-    pc.@@ htab. 5 add !!  drop.  l_next.@@ jrel.
-    pc.@@ htab. 6 add !!  swap.  l_next.@@ jrel.
-    pc.@@ htab. 7 add !!
-    pop-rax. 73 e1. 137 e1. 7 e1. 73 e1. 131 e1. 199 e1. 8 e1. l_next.@@ jrel.
-    pc.@@ htab. 8 add !!
-    73 e1. 131 e1. 239 e1. 8 e1. 73 e1. 139 e1. 7 e1. push-rax. l_next.@@ jrel.
-
-    # 9 get, 10 put
-    pc.@@ htab. 9 add !!
-    73 e1. 139 e1. 70 e1. 248 e1. 72 e1. 139 e1. 4 e1. 195 e1. 73 e1. 137 e1. 70 e1. 248 e1. l_next.@@ jrel.
-    pc.@@ htab. 10 add !!
-    73 e1. 131 e1. 238 e1. 16 e1. 73 e1. 139 e1. 70 e1. 8 e1. 73 e1. 139 e1. 14 e1. 72 e1. 137 e1. 12 e1. 195 e1. l_next.@@ jrel.
-
-    # 11..14 add, nand, shr, lt
-    pc.@@ htab. 11 add !! add.  l_next.@@ jrel.
-    pc.@@ htab. 12 add !! nand. l_next.@@ jrel.
-    pc.@@ htab. 13 add !! shr.  l_next.@@ jrel.
-    pc.@@ htab. 14 add !! lt.   l_next.@@ jrel.
-
-    # 15 sys (0=bye, 1=key, 2=emit, 3=depth)
-    pc.@@ htab. 15 add !!
-    pop-rax.
-    72 e1. 133 e1. 192 e1. 15 e1. 132 e1. pc.@@ p_l0.!! 0 e4.
-    72 e1. 131 e1. 248 e1. 1 e1. 15 e1. 132 e1. pc.@@ p_l1.!! 0 e4.
-    72 e1. 131 e1. 248 e1. 2 e1. 15 e1. 132 e1. pc.@@ p_l2.!! 0 e4.
-    depth. l_next.@@ jrel.
-
-    pc.@@ l_key.!!
-    72 e1. 131 e1. 236 e1. 8 e1. 73 e1. 137 e1. 245 e1.
-    49 e1. 192 e1. 49 e1. 255 e1. 72 e1. 137 e1. 230 e1. 186 e1. 1 e4. 15 e1. 5 e1.
-    76 e1. 137 e1. 238 e1.
-    72 e1. 131 e1. 248 e1. 1 e1. 15 e1. 182 e1. 4 e1. 36 e1.
-    72 e1. 199 e1. 194 e1. -1 e4. 72 e1. 15 e1. 69 e1. 194 e1.
-    72 e1. 131 e1. 196 e1. 8 e1. push-rax. l_next.@@ jrel.
-
-    pc.@@ l_emit.!!
-    73 e1. 131 e1. 238 e1. 8 e1. 65 e1. 138 e1. 6 e1.
-    72 e1. 131 e1. 236 e1. 8 e1. 136 e1. 4 e1. 36 e1. 73 e1. 137 e1. 245 e1.
-    184 e1. 1 e4. 191 e1. 1 e4. 72 e1. 137 e1. 230 e1. 186 e1. 1 e4. 15 e1. 5 e1.
-    76 e1. 137 e1. 238 e1. 72 e1. 131 e1. 196 e1. 8 e1. l_next.@@ jrel.
-
-    pc.@@ l_bye.!!
-    49 e1. 255 e1. 184 e1. 231 e4. 15 e1. 5 e1.
-
-    # 16-entry signed 16-bit relative offset table
-    pc.@@ l_tab.!!
-    0 begin dup 16 lt while
-        dup htab. add @@ l_tab.@@ sub e2.
-        1 add
-    repeat drop
-
-    align16.
-    pc.@@ o_mem.!!
-    0 begin dup main_cells.@@ lt while
-        dup 2 eq if main_here.@@
-        else dup 4 eq if target@@ 1 add @@
-        else dup 6 eq if 0
-        else dup @@
-        then then then
-        e8.
-        1 add
-    repeat drop
-
-    # Patch immediates & branches
-    o_mem.@@ va. add dup p_rbx.@@ p8.
-    1048576 add dup p_r12.@@ p8.
-    8192 add p_rs.@@ p8.
-
-    l_tab.@@ p_tab.@@ 4 add sub p_tab.@@ p4.
-    l_fnib.@@ p_fnib.@@ 4 add sub p_fnib.@@ p4.
-    l_bye.@@ p_halt.@@ 4 add sub p_halt.@@ p4.
-    l_bye.@@ p_l0.@@ 4 add sub p_l0.@@ p4.
-    l_key.@@ p_l1.@@ 4 add sub p_l1.@@ p4.
-    l_emit.@@ p_l2.@@ 4 add sub p_l2.@@ p4.
-
-    # Static Elf64_Ehdr @ 0 + 1 PT_LOAD @ 64
-    127 0 p1. 69 1 p1. 76 2 p1. 70 3 p1. 2 4 p1. 1 5 p1. 1 6 p1.
-    2 16 p2. 62 18 p2. 1 20 p4.
-    va. 120 add 24 p8.
-    64 32 p8.
-    64 52 p2. 56 54 p2. 1 56 p2.
-
-    1 64 p4. 7 68 p4. 0 72 p8. va. 80 p8. va. 88 p8.
-    pc.@@ 96 p8.
-    o_mem.@@ 1064960 add 104 p8.
-    4096 112 p8.
-
-    0 begin dup pc.@@ lt while
-        dup buf. add @@ emit
-        1 add
-    repeat drop
-.end
-
-0 has_dyn.!!
-0 o_mem.!!

@@ -7,20 +7,22 @@ CFLAGS="-O2 -Wall -Wextra -Wpedantic -Werror -std=c11"
 echo "[1/6] Compiling vm.c ($CFLAGS)..."
 $CC $CFLAGS vm.c -o vm
 
-echo "[2/6] Bootstrapping repl.rom from 1st.4th and emitting standalone ./repl via elf64.4th..."
+echo "[2/6] Bootstrapping repl.rom from 1st.4th and compiling standalone JIT ./repl via elf64.4th..."
 ./vm -o repl.rom < 1st.4th
-{ cat elf64.4th; printf '\nemit-repl.\n'; } | ./vm repl.rom > repl
+{ cat elf64.4th; printf '\ncompile-repl.\n'; } | ./vm repl.rom > repl
 chmod +x repl
 
-echo "[3/6] Verifying stage1.4th fixed-point via both ./vm and standalone ./repl..."
+echo "[3/6] Verifying stage1.4th and self-compilation fixed points..."
 head -n 1 1st.4th > line1.tmp
 ./vm repl.rom < stage1.4th > s1_vm.tmp
 ./repl < stage1.4th > s1_elf.tmp
 cmp line1.tmp s1_vm.tmp
 cmp line1.tmp s1_elf.tmp
-rm -f line1.tmp s1_vm.tmp s1_elf.tmp
+{ cat elf64.4th; printf '\ncompile-repl.\n'; } | ./repl > repl2.tmp
+cmp repl repl2.tmp
+rm -f line1.tmp s1_vm.tmp s1_elf.tmp repl2.tmp
 
-echo "[4/6] Running 64-bit Forth core & edge-case tests..."
+echo "[4/6] Running 64-bit Forth core, hex, JIT, and arena-reuse tests..."
 out=$(./repl <<'EOF'
 1 2 add print
 0 print
@@ -28,7 +30,8 @@ out=$(./repl <<'EOF'
 -42 print
 9223372036854775807 print
 -9223372036854775808 print
-def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end 10 fib print
+0x0 print 0x2a print -0x10 print 0xDEADBEEF print 0xffffffffffffffff print
+def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end 10 fib print 35 fib print
 '- print '0 print '' print '@ print ', print '. print 'a print
 def ch '- emit '0 emit '' emit ', emit '. emit 'a emit 32 emit end ch
 5 dup' exec add print 5 'dup exec add print
@@ -36,11 +39,13 @@ def t1 7 'dup exec add end def t2 7 dup' exec add end t1 print t2 print
 def inc 1 add end 41 'inc exec print 41 inc' exec print
 'if if' eq print
 4096 arena def. dbl 2 mul .end 21 'dbl. exec print 21 dbl.' exec print
+4096 arena def. f 11 .end f. print
+4096 arena def. f 22 .end f. print
 6 7 mul print -6 7 mul print 23 5 divmod print print 1 32 shl 31 shr print 12 10 xor print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 55 45 48 39 64 44 46 97 -0',.a 10 10 14 14 42 42 -1 42 42 42 -42 4 3 2 6 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 10 14 14 42 42 -1 42 42 11 22 42 -42 4 3 2 6 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
@@ -52,6 +57,8 @@ echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th).
     printf '\n'
     cat <<'EOF'
 4000 const slot
+def inc 1 add end
+def apply exec end
 def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end
 def main
     35 fib print
@@ -60,6 +67,7 @@ def main
     -123 slot !! slot @@ print
     65 4004 ! 4004 @ emit 32 emit
     1 32 shl 31 shr print
+    41 'inc apply print
     depth print
     key emit
     10 emit
@@ -69,7 +77,7 @@ EOF
 } | ./repl > fib_native
 chmod +x fib_native
 aot_out=$(printf 'Z' | ./fib_native)
-aot_exp="9227465 -42 -9223372036854775808 -123 A 2 0 Z"
+aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 0 Z"
 if [ "$aot_out" != "$aot_exp" ]; then
     echo "FAIL: fib_native expected [$aot_exp], got [$aot_out]" >&2
     exit 1
