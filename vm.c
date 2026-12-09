@@ -1,10 +1,9 @@
 /* vm.c - 16-op 64-bit nibble-stream Forth VM (16 nibbles per cell, ISO C11)
  *   cc -O2 -Wall -Wextra -Wpedantic -Werror -std=c11 vm.c -o vm
  * Usage:
- *   ./vm -o repl.rom < 1st.4th      (hex bootstrap -> portable .rom)
+ *   ./vm -o repl.rom < 1st.4th      (hex bootstrap -> binary .rom)
  *   ./vm repl.rom                   (run a binary .rom)
  */
-#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -131,7 +130,7 @@ static void run_vm(VM *v, ucell entry) {
         case 0xc: /* nand */
             POP(b);
             NEED(1);
-            v->ds[v->sp - 1] = ~(v->ds[v->sp - 1] & b);
+            v->ds[v->sp - 1] = (cell)~((ucell)v->ds[v->sp - 1] & (ucell)b);
             break;
         case 0xd: /* shr */
             POP(b);
@@ -191,8 +190,7 @@ int main(int argc, char **argv) {
     ucell entry = load_stream(f);
     if (in_path) fclose(f);
     if (!entry) { fprintf(stderr, "vm: bad input\n"); return 1; }
-    VM v;
-    memset(&v, 0, sizeof v);
+    VM v = {0};
     run_vm(&v, entry);
     if (v.err) return 1;
     if (out_path) {

@@ -148,8 +148,7 @@ compex=
         dup, 0' eq: if! emitn: exit, then!
         dup, getn:
         over: 1' add, getn: 0' eq: if!
-            dup, 3' eq: if! swap, drop, emitn: exit, then!
-            dup, 3' swap, lt, if! swap, drop, emitn: exit, then!
+            dup, 2' swap, lt, if! swap, drop, emitn: exit, then!
         then!
         drop, emitcall:
     then!
@@ -262,22 +261,14 @@ end
 
 def emitlit
     1 emitn
-    1 begin dup 16 lt while
-        dup 4 mul tor
-        over 1 rget 1 sub shl add rget shr zeq
-        if
-            1 sub emitn
-            fromr 4 sub
-            begin dup 0 ge while
-                tor dup rget shr emitn fromr 4 sub
-            repeat
-            drop drop exit
-        then
-        fromr drop 1 add
+    4 begin dup 64 lt if
+        tor dup 1 rget 1 sub shl add rget shr fromr swap
+    else 0 then while
+        4 add
     repeat
-    drop 15 emitn
-    60 begin dup 0 ge while
-        tor dup rget shr emitn fromr 4 sub
+    dup 2 shr 1 sub emitn
+    begin dup while
+        4 sub tor dup rget shr emitn fromr
     repeat
     drop drop
 end
@@ -285,7 +276,7 @@ end
 def const word hash align here get 64 add latest get 0 mkentry emitlit 0 emitn end
 
 def udivmod
-    dup zeq if 999999 get drop exit then
+    dup zeq if -1 sys then
     64 tor 0 tor 0
     begin
         dup add rot dup 63 shr swap dup add swap rot or
@@ -313,16 +304,11 @@ end
 def div divmod swap drop end
 def mod divmod drop end
 
-def var
-    align here get 4 shr dup 1 add 16 mul here put
-    word hash align here get 64 add latest get 0 mkentry
-    emitlit 0 emitn
-end
-
-def ['] word find 2 add get emitlit end immediate
+def allot align here get 4 shr dup rot add 16 mul here put end
+def var   1 allot word hash align here get 64 add latest get 0 mkentry emitlit 0 emitn end
 
 var xtf
-var affixt
+var sfx
 var tgtf
 var tdef
 var sstate
@@ -331,55 +317,21 @@ def arena dup 2 add 16 mul over put 0 over 1 add put target put end
 def swaplat  target get 1 add dup get tor latest get swap put fromr latest put end
 def swaphere target get dup get tor here get swap put fromr here put end
 
-def rep8  dup 8 shl or dup 16 shl or dup 32 shl or end
-def +b    swap 8 shl or end
-
-1   rep8 const sw_lo
-127 rep8 const sw_7f
-128 rep8 const sw_80
-sw_lo dup mul const sw_mul
-
-def findb
-    swap sw_lo mul xor
-    dup sw_7f and sw_7f add or not sw_80 and
-    7 shr sw_mul mul 56 shr
-end
-
-0 64 +b 33 +b 44 +b 40 shl -1 24 shr or const af_ch
-0 48 +b 49 +b 50 +b 51 +b 52 +b 53 +b 54 +b 55 +b const dig_lo
-0 56 +b 57 +b 97 +b 98 +b 99 +b 100 +b 101 +b 102 +b const dig_hi
-
-def xtc word find 2 add get emitc end
-align here get 4 shr
-0 emitc  xtc get  xtc put  xtc emitn  xtc emitc
-const af_xt
-
-def endc  dup 1 sub swap zeq sub add get end
-
-def strip1
-    swap if
-        tor
-        over over endc rget eq
-        rot dup get fromr eq
-        rot over not and
-        over or
-        tor sub swap rget add fromr
-    else drop 0 then
-end
+def xt word find 2 add get end
+xt get const xt_get
+xt put const xt_put
 
 def affix
-    0 xtf put 0 affixt put 0 tgtf put
-    dup if
-        over over endc dup af_ch findb dup if
-            tor tor 1 sub
-            over over endc fromr eq over 0 gt and
-            dup tor add
-            fromr fromr dup 3 eq rot and sub
-            af_xt add get affixt put
-        else drop drop then
-    then
-    dup 1 gt 39 strip1 xtf put
-    dup 0 gt 46 strip1 tgtf put
+    0 xtf put 0 sfx put 0 tgtf put
+    begin dup 1 gt if over get dup 39 eq swap 46 eq or else 0 then while
+        over get 39 eq if 1 xtf put else 1 tgtf put then
+        swap 1 add swap 1 sub
+    repeat
+    begin dup if over over add 1 sub get dup 64 eq swap 33 eq or else 0 then while
+        1 sub
+        over over add get 64 eq if 1 else 2 then
+        sfx get 2 shl or sfx put
+    repeat
 end
 
 def find2
@@ -390,9 +342,9 @@ def find2
 end
 
 def digit
-    32 or
-    dup dig_lo findb swap dig_hi findb
-    dup 0 gt 8 and add add 1 sub
+    dup 48 sub dup 10 ult if swap drop exit then drop
+    32 or 97 sub dup 6 ult if 10 add exit then drop
+    -1
 end
 
 def number
@@ -444,14 +396,17 @@ def eval2
                 state get if emitlit then
             else
                 drop drop 63 emit 10 emit
-                0 state put 0 affixt put
+                0 state put 0 sfx put
                 tdef get if 0 tdef put swaphere then
             then
         then
     else
         drop drop
     then
-    affixt get dup if compex else drop then
+    begin sfx get while
+        sfx get dup 2 shr sfx put
+        3 and 1 eq if xt_get else xt_put then compex
+    repeat
     tgtf get if
         swaplat sstate get if
             state get if 1 tdef put else swaphere then

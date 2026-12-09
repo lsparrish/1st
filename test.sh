@@ -9,7 +9,7 @@ $CC $CFLAGS vm.c -o vm
 
 echo "[2/6] Bootstrapping repl.rom from 1st.4th and compiling standalone JIT ./repl via elf64.4th..."
 ./vm -o repl.rom < 1st.4th
-{ cat elf64.4th; printf '\ncompile-repl.\n'; } | ./vm repl.rom > repl
+{ cat elf64.4th; printf '\n.compile-repl\n'; } | ./vm repl.rom > repl
 chmod +x repl
 
 echo "[3/6] Verifying stage1.4th and self-compilation fixed points..."
@@ -18,7 +18,7 @@ head -n 1 1st.4th > line1.tmp
 ./repl < stage1.4th > s1_elf.tmp
 cmp line1.tmp s1_vm.tmp
 cmp line1.tmp s1_elf.tmp
-{ cat elf64.4th; printf '\ncompile-repl.\n'; } | ./repl > repl2.tmp
+{ cat elf64.4th; printf '\n.compile-repl\n'; } | ./repl > repl2.tmp
 cmp repl repl2.tmp
 rm -f line1.tmp s1_vm.tmp s1_elf.tmp repl2.tmp
 
@@ -34,18 +34,22 @@ out=$(./repl <<'EOF'
 def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end 10 fib print 35 fib print
 '- print '0 print '' print '@ print ', print '. print 'a print
 def ch '- emit '0 emit '' emit ', emit '. emit 'a emit 32 emit end ch
-5 dup' exec add print 5 'dup exec add print
-def t1 7 'dup exec add end def t2 7 dup' exec add end t1 print t2 print
-def inc 1 add end 41 'inc exec print 41 inc' exec print
-'if if' eq print
-4096 arena def. dbl 2 mul .end 21 'dbl. exec print 21 dbl.' exec print
-4096 arena def. f 11 .end f. print
-4096 arena def. f 22 .end f. print
+5 'dup exec add print
+def t1 7 'dup exec add end t1 print
+def inc 1 add end 41 'inc exec print
+'if 'if eq print
+4096 arena .def dbl 2 mul .end 21 '.dbl exec print 21 .'dbl exec print
+4096 arena .def f 11 .end .f print
+4096 arena .def f 22 .end .f print
+4096 arena .def t 0 .end 99 '.t! '.t@ print
+var pa var pb pa pb! 42 pb@! pb@@ print
+'dup@ 'dup get eq print
+var pv 'inc pv! 41 pv@ exec print
 6 7 mul print -6 7 mul print 23 5 divmod print print 1 32 shl 31 shr print 12 10 xor print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 10 14 14 42 42 -1 42 42 11 22 42 -42 4 3 2 6 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 42 42 11 22 99 42 -1 42 42 -42 4 3 2 6 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
@@ -60,24 +64,28 @@ echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th).
 def inc 1 add end
 def apply exec end
 def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end
+def sys_getpid end
+.def _getpid 39 0 .scall .end
+.hook sys_getpid _getpid
 def main
     35 fib print
     -42 print
     -9223372036854775808 print
-    -123 slot !! slot @@ print
+    -123 slot ! slot @ print
     65 4004 ! 4004 @ emit 32 emit
     1 32 shl 31 shr print
     41 'inc apply print
+    sys_getpid 0 gt print
     depth print
     key emit
     10 emit
 end
-compile. main
+.compile main
 EOF
 } | ./repl > fib_native
 chmod +x fib_native
 aot_out=$(printf 'Z' | ./fib_native)
-aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 0 Z"
+aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 -1 0 Z"
 if [ "$aot_out" != "$aot_exp" ]; then
     echo "FAIL: fib_native expected [$aot_exp], got [$aot_out]" >&2
     exit 1
@@ -88,21 +96,26 @@ rm -f fib_native
     cat elf64.4th
     printf '\n'
     cat <<'EOF'
-dyn-begin.
-need-lib. libc.so.6`
-imp-sym. abs`
-dyn-end.
+.dyn-begin
+.need-lib libm.so.6`
+.need-lib libc.so.6`
+.imp-sym abs`
+.imp-sym syscall`
+.dyn-end
 def c_abs end
-def. _abs 0 got-va. ccall1. .end
-hook. c_abs _abs
-def main -77 c_abs print 10 emit end
-compile. main
+def c_getpid end
+.def _abs    0 .got-va 1 .ccall .end
+.def _getpid 1 .got-va 7 .ccall .end
+.hook c_abs _abs
+.hook c_getpid _getpid
+def main -77 c_abs print 39 0 0 0 0 0 0 c_getpid 0 gt print 10 emit end
+.compile main
 EOF
 } | ./repl > ffi_native
 chmod +x ffi_native
 ffi_out=$(./ffi_native)
-if [ "$ffi_out" != "77 " ]; then
-    echo "FAIL: ffi_native expected [77 ], got [$ffi_out]" >&2
+if [ "$ffi_out" != "77 -1 " ]; then
+    echo "FAIL: ffi_native expected [77 -1 ], got [$ffi_out]" >&2
     exit 1
 fi
 rm -f ffi_native
@@ -111,6 +124,10 @@ echo "[6/6] Verifying fault exit codes and CLI guards..."
 rm -f bad.rom
 if printf 'drop\n' | ./vm repl.rom -o bad.rom 2>/dev/null; then
     echo "FAIL: ds underflow should exit non-zero" >&2
+    exit 1
+fi
+if printf '1 0 div\n' | ./vm repl.rom 2>/dev/null; then
+    echo "FAIL: division by zero should exit non-zero" >&2
     exit 1
 fi
 if [ -e bad.rom ]; then
