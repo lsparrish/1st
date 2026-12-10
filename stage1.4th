@@ -1,5 +1,5 @@
-# stage1.4th - Pure-Forth assembler for line 1 of 1st.4th (450-u4 Stage 1)
-# Assembles the 16-op 64-bit u4-stream Stage 1 bootstrap at origin = 128.
+# stage1.4th - Pure-Forth assembler for line 1 of 1st.4th (476-u4 Stage 1)
+# Assembles the 16-op 64-bit u4-stream Stage 1 bootstrap at origin = 640.
 # Uses two 1-seed minimal perfect hashes (h & 15):
 #   - 16 VM primitives packed into a 1-u64 `opcode-table`
 #   - 16 Stage 2 bootstrap symbols stored in a 16-u64 `symbol-table` at initial `here`
@@ -12,7 +12,7 @@ marker -stage1
 
 # --- Assembler constants, buffers, and state ---------------------------------
 
-128  const origin               # u4 origin (u64 #8, right after the 8-u64 VM header)
+640  const origin               # u4 origin (u64 #40, after 8-u64 header + 32-u64 c8chars)
 16   const bucket-count         # Number of MPH buckets (4-bit index: 0..15)
 8    const prefix-slots         # Prefix dispatch table slots (indexed by char & 7)
 14   const prefix-u4s           # Width of packed 56-bit prefix offset table in u4s
@@ -152,7 +152,7 @@ def resolve-prefix-table
     tor 0
     0 begin dup 7 lt while
         dup u64s prefix-handlers add @ @ rget sub
-        dup 128 ult zeq if -1 sys then
+        dup 128 lt zeq if -1 sys then
         over 3 shl shl
         rot or swap
         1 add
@@ -278,7 +278,7 @@ label symbol-table     label stage2-origin
 def place-symbol-table
     cursor 15 add 4 shr 4 shl dup symbol-table!
     bucket-count 4 shl add dup stage2-origin!
-    2048 ult zeq if -1 sys then
+    2048 lt zeq if -1 sys then
 end
 
 # Read the 16 VM primitive names in opcode order 0..15 (no comments on this line) and solve MPH.
@@ -307,12 +307,12 @@ here@ image-base!
 # Reserve 16 zero-initialized u64s right after Stage 1 for the MPH symbol table.
     stage2-origin push-label, put-here,
 
-# Main reader loop: dispatch printable (>= 33), skip whitespace (0..32), halt on EOF (< 0).
+# Main reader loop: dispatch printable (>= 33), skip whitespace (0..32), halt on EOF (-1).
 main-loop mark
     read-byte,
+    dup, 1 emitlit add, drop-and-exit jump-if-zero,
     dup, '! non-whitespace jump-if-at-least,
-    0 main-loop jump-if-at-least,
-    exit,
+    drop, main-loop jump,
 
 # Push `main-loop` as a return-stack trampoline so every handler returns via bare `exit,`.
 # Partition ASCII classes: >= 97 word; 58..96 prefix; 48..57 digit; 33..47 prefix.
@@ -342,14 +342,14 @@ read-atom mark
     read-byte,
     dup, 'a lookup-symbol jump-if-at-least,
 
-# ( first-digit -- n ) Parse unsigned decimal literal until non-digit (< '0').
+# ( first-digit -- n ) Parse unsigned decimal literal until non-digit (< '0' or > '9').
 parse-number mark
     0 emitlit swap,
 number-loop mark
     '0 neg emitlit add, swap,
     times-10, add,
     read-byte,
-    dup, '0 number-loop jump-if-at-least,
+    dup, '0 neg emitlit add, 9 emitlit swap, less-than, number-loop jump-if-zero,
 drop-and-exit mark
     drop, exit,
 
@@ -370,7 +370,7 @@ word-hash-loop mark
     swap, 2 emitlit shift-right,
     add, from-return, add,
     read-byte,
-    dup, 'a word-hash-loop jump-if-at-least,
+    dup, 'a neg emitlit add, 25 emitlit swap, less-than, word-hash-loop jump-if-zero,
     drop,
     exit,
 
@@ -418,12 +418,12 @@ prefix-execute mark
 prefix-call mark
     prefix-literal call, 3 emitlit compile-u4 jump,
 
-# `#` prefix: consume characters until newline ('\n' = 10) or EOF (< 0).
+# `#` prefix: consume characters until newline ('\n' = 10) or EOF (-1).
 prefix-comment mark
     read-byte,
     dup, 10 drop-and-exit jump-if-equal,
-    0 prefix-comment jump-if-at-least,
-    exit,
+    1 emitlit add, just-exit jump-if-zero,
+    prefix-comment jump,
 
 # `,atom` ( -- ) Emit raw 4-bit u4 at `here` and increment `here`.
 prefix-emit mark

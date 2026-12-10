@@ -51,10 +51,12 @@ var pv 'inc pv! 41 pv@ exec print
 0xAB nb 3 add putu8 nb 3 add getu8 print
 0xC nb 7 add putu4 nb 7 add getu4 print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
+-1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
+'0 c8encode print 'f c8encode print 'F c8encode print 'z c8encode print 'Z c8encode print '! c8encode print '~ c8encode print 32 c8encode print -1 c8encode print 256 c8encode print 304 c8encode print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 15 15 35 35 64 95 255 255 255 255 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
@@ -65,10 +67,12 @@ vm_nib=$(./vm repl.rom <<'EOF'
 0xAB nb 3 add putu8 nb 3 add getu8 print
 0xC nb 7 add putu4 nb 7 add getu4 print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
+-1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
+'0 c8encode print 'f c8encode print 'F c8encode print 'z c8encode print 'Z c8encode print '! c8encode print '~ c8encode print 32 c8encode print -1 c8encode print 256 c8encode print 304 c8encode print
 EOF
 )
-if [ "$vm_nib" != "0 -1 171 12 1 6 " ]; then
-    echo "FAIL: vm_nib expected [0 -1 171 12 1 6 ], got [$vm_nib]" >&2
+if [ "$vm_nib" != "0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 15 15 35 35 64 95 255 255 255 255 " ]; then
+    echo "FAIL: vm_nib expected [0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 15 15 35 35 64 95 255 255 255 255 ], got [$vm_nib]" >&2
     exit 1
 fi
 
@@ -88,7 +92,7 @@ def main
     65 64016 ! 64016 @ emit 32 emit
     1 32 shl 31 shr print
     41 'inc apply print
-    sys_getpid 0 gt print
+    sys_getpid 0 sgt print
     key emit
     10 emit
 end
@@ -114,7 +118,7 @@ rm -f fib_native
     cat <<'EOF'
 def c_abs end
 def c_getpid end
-def main -77 c_abs print 39 0 0 0 0 0 0 c_getpid 0 gt print 10 emit end
+def main -77 c_abs print 39 0 0 0 0 0 0 c_getpid 0 sgt print 10 emit end
 EOF
     cat elf64.4th
     printf '\n'

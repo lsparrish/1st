@@ -232,7 +232,8 @@ def x.mul     8 ds- -8 rax ld-ds 0x490faf06 4 eb -8 rax st-ds end
 def x.divmod  -16 rax ld-ds 0x4899 2 eb -8 7 0xf7 ds-rm
               -16 rdx st-ds -8 rax st-ds end
 def x.eq      pop-rax -8 rax 0x39 ds-rm 0x94 set-tos end
-def x.lt      pop-rax -8 rax 0x39 ds-rm 0x9c set-tos end
+def x.lt      pop-rax -8 rax 0x39 ds-rm 0x92 set-tos end
+def x.slt     pop-rax -8 rax 0x39 ds-rm 0x9c set-tos end
 def x.zeq     0x49837ef800 5 eb 0x94 set-tos end
 def x.tor     pop-rax 0x50 e1 end
 def x.fromr   0x58 e1 push-rax end
@@ -724,5 +725,6 @@ end
 'shl    'x.shl    add-hook
 'mul    'x.mul    add-hook
 'divmod 'x.divmod add-hook
+'slt    'x.slt    add-hook
 'key    'x.key    add-hook
 'emit   'x.emit   add-hook

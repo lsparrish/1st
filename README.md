@@ -9,7 +9,7 @@ A self-hosting, 64-bit `u4`-stream Forth and x86-64 ELF64 compiler/JIT in four f
 | File | Role |
 |---|---|
 | [vm.c](vm.c) | 16-opcode, 64-bit `u4`-stream VM (`HEAP = 131072` `u64`s, `STACK = 1024`) |
-| [1st.4th](1st.4th) | Stage 1 (450-`u4` hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
+| [1st.4th](1st.4th) | Stage 1 (476-`u4` hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
 | [stage1.4th](stage1.4th) | Pure-Forth assembler that regenerates line 1 of [1st.4th](1st.4th) byte-for-byte |
 | [elf64.4th](elf64.4th) | Unified x86-64 ELF64 AOT compiler, SysV C FFI builder, and self-compiling JIT |
 | [test.sh](test.sh) | End-to-end build, fixed-point, AOT, FFI, and fault verification suite |
@@ -67,27 +67,28 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 | `0xb` | `add` | `( a b -- a+b )` | 64-bit wrapping addition |
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
-| `0xe` | `lt` | `( a b -- a<b )` | Signed less-than (`-1` true, `0` false) |
+| `0xe` | `lt` | `( a b -- a<b )` | Unsigned less-than (`-1` true, `0` false) |
 | `0xf` | `sys` | `( ... nr -- ... )` | `1`=getchar, `2`=putchar (any other `nr` faults) |
 
-### Memory Header (`mem[0..6]`) & ROM Format
+### Memory Header (`mem[0..39]`) & ROM Format
 
 `.rom` snapshots are serialized as portable big-endian `u64` words, matching MSB-first `u4` order on disk.
 
 - `mem[0]` (`0`): Reserved (`0`, used by `load_stream` to auto-detect binary `.rom` vs. hex text)
-- `mem[1]` (`16`, `entry`): Entrypoint `u4` address (`128`, i.e. `u64` #8)
+- `mem[1]` (`16`, `entry`): Entrypoint `u4` address (`640`, i.e. `u64` #40)
 - `mem[2]` (`32`, `here`): Next free `u4` address
 - `mem[3]` (`48`, `state`): `0` = interpret, `1` = compile
 - `mem[4]` (`64`, `latest`): `u4` address of head of the active dictionary linked list
 - `mem[5]` (`80`, `lastc`): Last byte read by `word` (used by `#` comments)
 - `mem[6]` (`96`, `evalv`): XT of active evaluator (Stage 2 bootstrap evaluator, then `eval2` in Stage 3)
+- `mem[8..39]` (`128..639`, `c8chars`): 256-`u8` lookup table (`0..35` base-36 digits, `0x40..0x5f` printable punctuation, `0xff` whitespace/other)
 - `u4` `2048000` (`u64` `128000`, `pad`): Scratch buffer for `word` (packed `u8` bytes, 2 `u4`s each)
 
 ### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A 450-`u4` hex reader/assembler. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` allocated at initial `here`), while the 7 single-character prefixes dispatch through a single 14-`u4` prefix table indexed by `c & 7`.
+1. **Stage 1 (line 1 of `1st.4th`)**: A 476-`u4` hex reader/assembler. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` allocated at initial `here`), while the 7 single-character prefixes dispatch through a single 14-`u4` prefix table indexed by `c & 7`.
 2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-`u64` dictionary entries) and installs `compex`, which automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
-3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `ult`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `marker` dictionary checkpoints, and the prefix/suffix reader (`eval2`).
+3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `marker` dictionary checkpoints, and the prefix/suffix reader (`eval2`).
 
 ## Prefix & Suffix Grammar
 

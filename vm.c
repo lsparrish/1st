@@ -81,7 +81,7 @@ static void run_vm(VM *v, u64 entry, FILE *in) {
         case 0xb: /* add   */ BINOP((u64)TOS + (u64)b); break;
         case 0xc: /* nand  */ BINOP(~((u64)TOS & (u64)b)); break;
         case 0xd: /* shr   */ BINOP((u64)TOS >> (b & 63)); break;
-        case 0xe: /* lt    */ BINOP(-(i64)(TOS < b)); break;
+        case 0xe: /* lt    */ BINOP(-(i64)((u64)TOS < (u64)b)); break;
         case 0xf: /* sys   */
             POP(a);
             if (a == 1) { fflush(stdout); PUSH((i64)fgetc(in)); }
@@ -100,21 +100,28 @@ static u64 load_stream(FILE *f) {
             if ((n >> 3) >= HEAP) return 0;
             mem[n >> 3] = (mem[n >> 3] << 8) | (unsigned char)c;
         }
-        return (!ferror(f) && n >= 64 && !(n & 7) && !mem[0] && mem[1] < HEAP_U4) ? mem[1] : 0;
+        return (!ferror(f) && n >= 320 && !(n & 7) && !mem[0] && mem[1] < HEAP_U4) ? mem[1] : 0;
     }
-    /* hex bootstrap: pack u4 hex digits into mem[8..] */
-    static const unsigned char hex[256] = {
-        ['0']=1,2,3,4,5,6,7,8,9,10, ['a']=11,12,13,14,15,16
-    };
-    u64 p = 128;
-    for (; c != EOF && hex[(unsigned char)c]; c = fgetc(f), p++) {
+    /* populate 256-byte c8chars table in mem[8..39] (u4 128..639) */
+    for (int i = 0, p = 0x40; i < 256; i++) {
+        unsigned char v = (i >= '0' && i <= '9') ? (unsigned char)(i - '0')
+                        : (i >= 'a' && i <= 'z') ? (unsigned char)(i - 'a' + 10)
+                        : (i >= 'A' && i <= 'Z') ? (unsigned char)(i - 'A' + 10)
+                        : (i >= 33 && i <= 126)  ? (unsigned char)p++ : 0xff;
+        mem[8 + (i >> 3)] |= (u64)v << ((7 - (i & 7)) * 8);
+    }
+    /* hex bootstrap: pack u4 hex digits into mem[40..] (origin = 640) */
+    u64 p = 640;
+    for (; c != EOF; c = fgetc(f), p++) {
+        u64 v = (mem[8 + ((unsigned char)c >> 3)] >> ((7 - (c & 7)) * 8)) & 255;
+        if (v >> 4) break;
         if ((p >> 4) >= HEAP) return 0;
-        mem[p >> 4] |= (u64)(hex[(unsigned char)c] - 1) << ((15 - (p & 15)) * 4);
+        mem[p >> 4] |= v << ((15 - (p & 15)) * 4);
     }
     if (c != EOF) ungetc(c, f);
-    mem[1] = 128;
+    mem[1] = 640;
     mem[2] = p;
-    return (!ferror(f) && p > 128) ? 128 : 0;
+    return (!ferror(f) && p > 640) ? 640 : 0;
 }
 
 int main(int argc, char **argv) {
@@ -141,7 +148,7 @@ int main(int argc, char **argv) {
     if (v.err) return 1;
     if (out_path) {
         u64 nu64 = (mem[2] + 15) >> 4;
-        if (nu64 < 8 || nu64 > HEAP) { fprintf(stderr, "vm: bad here=%llu\n", (unsigned long long)mem[2]); return 1; }
+        if (nu64 < 40 || nu64 > HEAP) { fprintf(stderr, "vm: bad here=%llu\n", (unsigned long long)mem[2]); return 1; }
         FILE *of = fopen(out_path, "wb");
         for (u64 i = 0; of && i < nu64 * 8; i++)
             fputc((int)(mem[i >> 3] >> ((7 - (i & 7)) * 8)) & 255, of);

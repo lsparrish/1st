@@ -1,11 +1,11 @@
-133501220a0111f41221e130a62110e1308b201308b741261e1318a24123ae130d0241230e1311e24b4b4b1e2526684d3d352c6d127fc4c131c0b70111f41261e1319321311e70111f41261e1318a2110612d0b644b4bb4bb111f41230e13122250111f14647461316a3120fc4c4b4b4b4b13250b0744b4b6112db8b111f41261e1316a25013147390014538961316a34b4b105bf0134e2a8d7c966d120fc4c01310e31816000000b12209041208b1220a0a80122090131433a001310e370131c031131322e70111f412f6b131412110e1320d20130f731220904111b1220a0a10
+135601220a0111f4111b1334f241221e132ae251328b701328b741261e1339e24123ae132d8241230e1332624b4b4b1e25266e4d3d352c6d127fc4c133d4b70111f41261e133a721332670111f41261e1339e2110612d0b644b4bb4bb111f412d0b12096e1332a250111f1464746133783120fc4c4b4b4b4b13460b0744b4b6112db8b111f4129fb12196e1337825013355390014538961337834b4b105bf0134e2a8d7c966d120fc4c01331631816000000b12209041208b1220a0a80122090133513a0013316370133d431131344870111f412f6b1334f2111b133f921342170132ff31220904111b1220a0a10
 # Stage 2a: 16-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at initial here)
 # Symbols: subtract equal putu emitu patch literal if then begin repeat
 #          token hash lookup register decimal scratch
-# Header u4 slots: 16=entry, 32=here, 48=state, 64=latest, 80=lastc, 96=evalv; 2048000=pad.
+# Header u4 slots: 16=entry, 32=here, 48=state, 64=latest, 80=lastc, 96=evalv, 128=c8chars; 2048000=pad.
 
 =subtract ,dup ,nand '1 ,add ,add ,exit
-=equal :subtract ,dup '0 ,lt ,swap '0 ,swap ,lt ,dup ,nand ,swap ,dup ,nand ,nand ,dup ,nand ,exit
+=equal :subtract '0 ,swap ,lt ,dup ,nand ,exit
 
 =putu ,put ,1 ,exit
 =emitu '32 ,get ,0 ,dup '1 ,add '32 ,put ,0 ,put ,1 ,exit
@@ -19,14 +19,14 @@
 =token
     !begin
         '1 ,sys ,dup '80 ,put ,0
-        ,dup '0 ,lt !if ,drop '2048000 '0 ,exit !then
+        ,dup '63 ,shr !if ,drop '2048000 '0 ,exit !then
         ,dup '33 ,lt !if ,drop !repeat
     '0 ,swap
     !begin
         ,tor ,dup ,fromr ,swap '2048000 ,add ,put ,2
         '2 ,add
         '1 ,sys ,dup '80 ,put ,0
-        ,dup '33 ,lt ,dup ,nand !if !repeat
+        ,dup '33 :subtract '223 ,lt !if !repeat
     ,drop '2048000 ,swap '1 ,shr ,exit
 
 =hash
@@ -83,13 +83,10 @@
     !begin
         ,dup !if
             ,tor ,dup ,fromr ,swap ,get ,2
-            ,dup '47 ,swap ,lt
-            ,tor ,dup ,fromr ,swap '58 ,lt
-            ,nand ,dup ,nand
-            ,dup ,nand !if
+            ,dup ,add '128 ,add ,get ,2
+            ,dup '10 ,lt ,dup ,nand !if
                 ,drop ,drop ,drop ,fromr ,drop ,fromr ,drop '0 ,exit
             !then
-            '48 :subtract
             ,fromr ,dup ,tor
             ,dup ,add ,dup ,add ,fromr ,add ,dup ,add ,add ,tor
             ,swap '2 ,add ,swap '1 :subtract
@@ -217,7 +214,7 @@ def until  lit24 2 emitu4 end immediate
 def again  0 lit24 lit24 2 emitu4 end immediate
 
 def neg   not 1 add end
-def zeq   dup 0 lt swap 0 swap lt or not end
+def zeq   0 swap lt not end
 def gt    swap lt end
 def ge    lt not end
 def le    gt not end
@@ -253,18 +250,23 @@ def const align 32 get 64 add 0 reg emitlit 0 emitu4 end
 64 const latest
 80 const lastc
 96 const evalv
+128 const c8chars
 
 def recurse latest get 32 add get emitlit 3 emitu4 end immediate
 
 def #
     lastc get 10 eq if exit then
-    begin key dup 10 eq swap 0 lt or until
+    begin key dup 10 eq swap 63 shr or until
 end immediate
 
 # Stage 3: Complete 64-bit Forth stdlib, markers, suffixes, and I/O
 
 def xor   over over nand tor or fromr and end
-def ult   over over xor 0 lt if swap drop 0 lt exit then lt end
+1 63 shl const msb
+def slt   msb add swap msb add swap lt end
+def sgt   swap slt end
+def sge   slt not end
+def sle   sgt not end
 
 def mul
     0 tor
@@ -280,7 +282,7 @@ def udivmod
     64 tor 0 tor 0
     begin
         dup add rot dup 63 shr swap dup add swap rot or
-        rot swap over over swap ult
+        rot swap over over swap lt
         if   fromr dup add tor
         else over sub fromr dup add 1 or tor
         then
@@ -292,10 +294,10 @@ def udivmod
 end
 
 def divmod
-    over over xor 0 lt tor
-    over 0 lt tor
-    swap dup 0 lt if neg then
-    swap dup 0 lt if neg then
+    over over xor 63 shr tor
+    over 63 shr tor
+    swap dup 63 shr if neg then
+    swap dup 63 shr if neg then
     udivmod
     fromr if swap neg swap then
     fromr if neg then
@@ -315,11 +317,7 @@ def marker
     0 emitu4
 end
 
-def digit
-    dup 48 sub dup 10 ult if swap drop exit then drop
-    32 or 97 sub dup 6 ult if 10 add exit then drop
-    -1
-end
+def c8encode  dup 256 lt if dup add c8chars add getu8 else drop 255 then end
 
 def number
     dup zeq if drop drop 0 exit then
@@ -335,8 +333,8 @@ def number
         0
         begin over while
             4 shl
-            rot dup 2 add swap getu8 digit
-            dup 16 ult zeq if
+            rot dup 2 add swap getu8 c8encode
+            dup 16 lt zeq if
                 drop drop drop drop fromr drop 0 exit
             then
             rot add rot 1 sub swap
@@ -389,7 +387,7 @@ end
 latest get 32 add get evalv put
 
 def print
-    dup 0 lt if '- emit else neg then
+    dup 63 shr if '- emit else neg then
     0 tor
     begin 10 divmod swap neg '0 add tor dup zeq until drop
     begin fromr dup while emit repeat drop

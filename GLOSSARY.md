@@ -26,23 +26,24 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 | `0xb` | `add` | `( a b -- a+b )` | 64-bit two's-complement addition |
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
-| `0xe` | `lt` | `( a b -- flag )` | Signed `a < b` (`-1` if true, `0` otherwise) |
+| `0xe` | `lt` | `( a b -- flag )` | Unsigned `a < b` (`-1` if true, `0` otherwise) |
 | `0xf` | `sys` | `( ... nr -- ... )` | System call: `1`=getchar, `2`=putchar (any other `nr` faults) |
 
 ---
 
 ## 2. System & Header Slots ([1st.4th](1st.4th))
 
-Constants returning fixed `u4` addresses in `mem[1..6]`:
+Constants returning fixed `u4` addresses in `mem[1..39]`:
 
 | Word | Stack Effect | Addr | Description |
 |---|---|---|---|
-| `entry` | `( -- 16 )` | `16` | Initial entrypoint `u4` address (`128`) |
+| `entry` | `( -- 16 )` | `16` | Initial entrypoint `u4` address (`640`) |
 | `here` | `( -- 32 )` | `32` | Next free `u4` address |
 | `state` | `( -- 48 )` | `48` | Compiler state (`0` = interpret, `1` = compile) |
 | `latest` | `( -- 64 )` | `64` | `u4` address of newest dictionary entry |
 | `lastc` | `( -- 80 )` | `80` | Last character code read by `word` |
 | `evalv` | `( -- 96 )` | `96` | XT of active token evaluator (`eval2`) |
+| `c8chars` | `( -- 128 )` | `128` | Base of 256-`u8` character class/base-36 table (`mem[8..39]`) |
 
 ---
 
@@ -121,11 +122,15 @@ Booleans use `-1` (all bits set) for true and `0` for false.
 | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
 | `eq` | `( a b -- flag )` | Equality (`a == b`) |
 | `zeq` | `( a -- flag )` | Zero equality (`a == 0`) |
-| `lt` | `( a b -- flag )` | Signed `a < b` |
-| `gt` | `( a b -- flag )` | Signed `a > b` |
-| `le` | `( a b -- flag )` | Signed `a <= b` |
-| `ge` | `( a b -- flag )` | Signed `a >= b` |
-| `ult` | `( a b -- flag )` | Unsigned `a < b` |
+| `lt` | `( a b -- flag )` | Unsigned `a < b` |
+| `gt` | `( a b -- flag )` | Unsigned `a > b` |
+| `le` | `( a b -- flag )` | Unsigned `a <= b` |
+| `ge` | `( a b -- flag )` | Unsigned `a >= b` |
+| `msb` | `( -- 0x8000... )` | Bit 63 mask (`1 63 shl`) |
+| `slt` | `( a b -- flag )` | Signed `a < b` |
+| `sgt` | `( a b -- flag )` | Signed `a > b` |
+| `sle` | `( a b -- flag )` | Signed `a <= b` |
+| `sge` | `( a b -- flag )` | Signed `a >= b` |
 
 ---
 
@@ -163,7 +168,7 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
-| `digit` | `( c -- d \| -1 )` | Convert ASCII digit `'0'..'9'`, `'a'..'f'`, `'A'..'F'` |
+| `c8encode` | `( c -- v )` | Look up `c` in `c8chars`: `0..35` for base-36 alnum (`0..15` hex), `0x40..0x5f` punctuation, `0xff` other/out-of-range |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
@@ -208,7 +213,7 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (450 `u4`s, `origin = 128`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-`u4` prefix table (`c & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (476 `u4`s, `origin = 640`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-`u4` prefix table (`c & 7`):
 
 | Token Form | Action |
 |---|---|
