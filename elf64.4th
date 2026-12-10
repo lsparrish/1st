@@ -8,19 +8,19 @@
 #
 # Register convention in compiled ELF64:
 #   r14 = 64-bit data stack pointer ([r14-8] = TOS, grows upward)
-#   rbx = VM mem[0..131071] base (8-byte cells)
-#   r15 = BC_MAP base (32-bit native VA per nibble addr)
+#   rbx = VM mem[0..131071] base (u64 array)
+#   r15 = BC_MAP base (32-bit native VA per u4 addr)
 #   rsp = native return stack (16-byte aligned across ccall invocations)
 
 here@ latest@
 marker -elf
 const main_lat
 const main_here
-main_here 15 add 4 shr const main_cells
+main_here 15 add 4 shr const main_u64s
 
 # --- Runtime memory map & translator context slots -------------------------
 0x4000000 const va              # Base load virtual address
-0x100000 const sz_mem           # 128K 8-byte VM cells
+0x100000 const sz_mem           # 128K u64 VM memory
 0x010000 const sz_ds            # 64 KiB data stack
 0x800000 const sz_bc            # 2M 32-bit BC_MAP entries
 0x040000 const sz_jctx          # JIT translator context
@@ -32,7 +32,7 @@ off_bc    sz_bc    add         const off_jctx
 off_jctx  sz_jctx  add         const off_jcode
 off_jcode sz_jcode add         const off_jend
 
-0    const c_pos                # Context slots (cells relative to ctx)
+0    const c_pos                # Context slots (u64 slots relative to ctx)
 1    const c_buf
 2    const c_va
 3    const c_bc
@@ -332,14 +332,14 @@ def run-hook  swap drop exec end
 def _call-rax pop-rax x.drop 0xffd0 2 eb end
 def _jit-ctx  off_jctx 1 shl x.lit end
 
-# --- 16-op nibble-stream AOT/JIT translator ---------------------------------
+# --- 16-op u4-stream AOT/JIT translator -------------------------------------
 def dec-lit
-    c_ip vget getn dup zeq if drop 16 then
+    c_ip vget getu4 dup zeq if drop 16 then
     c_ip vget 1 add c_ip vset
     0 over
     begin dup while
         1 sub tor
-        4 shl c_ip vget getn or
+        4 shl c_ip vget getu4 or
         c_ip vget 1 add c_ip vset
         fromr
     repeat drop
@@ -396,11 +396,11 @@ def emit-sys
 end
 
 def xlate-op
-    c_ip vget getn c_ip vget 1 add c_ip vset
+    c_ip vget getu4 c_ip vget 1 add c_ip vset
     dup 0 eq if drop x.ret 0 exit then
     dup 1 eq if
         drop dec-lit
-        c_ip vget getn
+        c_ip vget getu4
         dup 3  eq if
             drop c_ip vget 1 add c_ip vset
             dup zeq if drop x.bye 0 exit then
@@ -410,7 +410,7 @@ def xlate-op
         dup 15 eq if drop c_ip vget 1 add c_ip vset emit-sys     exit then
         over zeq swap 1 eq and if
             c_ip vget tor c_ip vget 1 add c_ip vset dec-lit
-            c_ip vget getn 2 eq if
+            c_ip vget getu4 2 eq if
                 fromr drop swap drop
                 c_ip vget 1 add c_ip vset
                 0xe9 e1 dup add-fix 0 e4 enqueue
@@ -436,13 +436,13 @@ def xlate-op
     dup 8  eq if drop x.fromr  1 exit then
     dup 9 eq if
         drop
-        c_ip vget getn dup zeq if drop 16 then
+        c_ip vget getu4 dup zeq if drop 16 then
         c_ip vget 1 add c_ip vset
         0xb9 e1 e4 c_get vget rel-call 1 exit
     then
     dup 10 eq if
         drop
-        c_ip vget getn dup zeq if drop 16 then
+        c_ip vget getu4 dup zeq if drop 16 then
         c_ip vget 1 add c_ip vset
         0xb9 e1 e4 c_put vget rel-call 1 exit
     then
@@ -624,7 +624,7 @@ def finish-elf  # ( memsz_extra -- )
 
     align16
     c_pos vget o_mem!
-    0 begin dup main_cells lt while
+    0 begin dup main_u64s lt while
         dup 2 eq if main_here
         else dup 4 eq if main_lat
         else dup 4 shl @
@@ -705,7 +705,7 @@ def compile-repl
     0 c_jit vset
 end
 
-# --- Allocate AOT buffers after code (keeps XTs within 64K-cell bc_map) ---
+# --- Allocate AOT buffers after code (keeps XTs within 64K-u64 bc_map) ---
 262144  allot aot_buf!
 166144  allot aot_ctx!
 1048576 allot aot_bc!

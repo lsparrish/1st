@@ -8,21 +8,21 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 1. VM Opcodes ([vm.c](vm.c))
 
-16 core operations encoded as 4-bit nibbles (`0x0`–`0xf`) over a unified nibble-addressed memory space (`0..2097151`). Variable-width ops (`lit`, `get`, `put`) read a 4-bit inline width nibble `w` where `0 -> 16`. `compex` automatically inlines `<op> exit` (`op > 2`) as 1 nibble and `<get|put> <w> exit` as 2 nibbles.
+16 core operations encoded as 4-bit `u4` values (`0x0`–`0xf`) over a unified `u4`-addressed memory space (`0..2097151`). Variable-width ops (`lit`, `get`, `put`) read a 4-bit inline width `w` where `0 -> 16`. `compex` automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
 
 | Op | Word | Stack Effect | Description |
 |---|---|---|---|
 | `0x0` | `exit` | `( -- )` `R:( ret -- )` | Pop return stack into `ip` |
-| `0x1` | *(lit)* | `( -- x )` | Push `w = next_nib` (`0 -> 16`) nibbles MSB-first, sign-extended to 64 bits |
+| `0x1` | *(lit)* | `( -- x )` | Push `w = next_u4` (`0 -> 16`) `u4`s MSB-first, sign-extended to 64 bits |
 | `0x2` | *(zbranch)* | `( cond target -- )` | Set `ip = target` if `cond == 0` |
-| `0x3` | `exec` | `( xt -- )` `R:( -- ret )` | Call nibble address `xt` (`0` halts VM) |
+| `0x3` | `exec` | `( xt -- )` `R:( -- ret )` | Call `u4` address `xt` (`0` halts VM) |
 | `0x4` | `dup` | `( a -- a a )` | Duplicate TOS |
 | `0x5` | `drop` | `( a -- )` | Discard TOS |
-| `0x6` | `swap` | `( a b -- b a )` | Exchange top two cells |
+| `0x6` | `swap` | `( a b -- b a )` | Exchange top two `u64`s |
 | `0x7` | `tor` | `( a -- )` `R:( -- a )` | Move TOS to return stack |
 | `0x8` | `fromr` | `( -- a )` `R:( a -- )` | Move return stack top to data stack |
-| `0x9` | `get` | `( addr -- val )` | Load `w = next_nib` (`0 -> 16`) nibbles MSB-first from nibble `addr`, zero-extended |
-| `0xa` | `put` | `( val addr -- )` | Store low `4*w` bits of `val` MSB-first into `w = next_nib` (`0 -> 16`) nibbles at `addr` |
+| `0x9` | `get` | `( addr -- val )` | Load `w = next_u4` (`0 -> 16`) `u4`s MSB-first from `u4` `addr`, zero-extended |
+| `0xa` | `put` | `( val addr -- )` | Store low `4*w` bits of `val` MSB-first into `w = next_u4` (`0 -> 16`) `u4`s at `addr` |
 | `0xb` | `add` | `( a b -- a+b )` | 64-bit two's-complement addition |
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
@@ -33,14 +33,14 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 2. System & Header Slots ([1st.4th](1st.4th))
 
-Constants returning fixed nibble addresses in `mem[1..6]`:
+Constants returning fixed `u4` addresses in `mem[1..6]`:
 
 | Word | Stack Effect | Addr | Description |
 |---|---|---|---|
-| `entry` | `( -- 16 )` | `16` | Initial entrypoint nibble address (`128`) |
-| `here` | `( -- 32 )` | `32` | Next free nibble address |
+| `entry` | `( -- 16 )` | `16` | Initial entrypoint `u4` address (`128`) |
+| `here` | `( -- 32 )` | `32` | Next free `u4` address |
 | `state` | `( -- 48 )` | `48` | Compiler state (`0` = interpret, `1` = compile) |
-| `latest` | `( -- 64 )` | `64` | Nibble address of newest dictionary entry |
+| `latest` | `( -- 64 )` | `64` | `u4` address of newest dictionary entry |
 | `lastc` | `( -- 80 )` | `80` | Last character code read by `word` |
 | `evalv` | `( -- 96 )` | `96` | XT of active token evaluator (`eval2`) |
 
@@ -79,22 +79,22 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 
 ---
 
-## 5. Memory & Nibble Emission
+## 5. Memory & `u4` Emission
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `get` | `( addr -- val )` | Load 64-bit cell (`9 0`) at nibble address `addr` |
-| `put` | `( val addr -- )` | Store 64-bit cell (`a 0`) at nibble address `addr` |
-| `getn` | `( nib -- n )` | Read 4-bit nibble (`9 1`) at nibble address `nib` |
-| `putn` | `( n nib -- )` | Write 4-bit nibble (`a 1`) at nibble address `nib` |
-| `getb` | `( addr -- b )` | Read 8-bit byte (`9 2`) at nibble address `addr` |
-| `putb` | `( b addr -- )` | Write 8-bit byte (`a 2`) at nibble address `addr` |
-| `emitn` | `( n -- )` | Emit nibble `n` at `here`, incrementing `here` by `1` |
-| `align` | `( -- )` | Round `here` up to next 16-nibble cell boundary |
+| `get` | `( addr -- val )` | Load `u64` (`9 0`) at `u4` address `addr` |
+| `put` | `( val addr -- )` | Store `u64` (`a 0`) at `u4` address `addr` |
+| `getu4` | `( addr -- v )` | Read 4-bit `u4` (`9 1`) at `u4` address `addr` |
+| `putu4` | `( v addr -- )` | Write 4-bit `u4` (`a 1`) at `u4` address `addr` |
+| `getu8` | `( addr -- b )` | Read 8-bit `u8` (`9 2`) at `u4` address `addr` |
+| `putu8` | `( b addr -- )` | Write 8-bit `u8` (`a 2`) at `u4` address `addr` |
+| `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
+| `align` | `( -- )` | Round `here` up to next 16-`u4` (`u64`) boundary |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
-| `patch6` | `( target addr -- )` | Patch a 6-nibble (`24`-bit) literal slot (`a 6`) at `addr` with `target` |
-| `allot` | `( nnib -- addr )` | Align `here` and reserve `nnib` nibbles |
-| `var` | `( -- )` (`<name>`) | Allocate 16 nibbles (1 cell) and define a word pushing its nibble address |
+| `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`a 6`) at `addr` with `target` |
+| `allot` | `( nu4 -- addr )` | Align `here` and reserve `nu4` `u4`s |
+| `var` | `( -- )` (`<name>`) | Allocate 1 `u64` (16 `u4`s) and define a word pushing its `u4` address |
 | `const` | `( val -- )` (`<name>`) | Define a word pushing constant `val` |
 
 ---
@@ -152,15 +152,15 @@ All control-flow words are immediate.
 
 ## 8. Compiler, Dictionary, Markers & REPL
 
-Dictionary entries occupy 4 cells (64 nibbles: `+0` link, `+16` hash, `+32` xt, `+48` flags; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
+Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `+48` flags; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed bytes at `pad` (`2048000`, `len == 0` on EOF) |
+| `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed `u8`s at `pad` (`2048000`, `len == 0` on EOF) |
 | `hash` | `( addr len -- h )` | Case-insensitive DJB2 hash (`seed = 5381`) |
-| `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register 4-cell dictionary entry |
+| `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register 4-`u64` dictionary entry |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
-| `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-nibble op, 2-nibble `get`/`put`, or emit call |
+| `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `digit` | `( c -- d \| -1 )` | Convert ASCII digit `'0'..'9'`, `'a'..'f'`, `'A'..'F'` |
@@ -208,14 +208,14 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (451 nibbles, `origin = 128`). Stage 2's 16 bootstrap symbols resolve via a 16-cell MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the 64-bit `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-nibble prefix table (`c & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (450 `u4`s, `origin = 128`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-`u4` prefix table (`c & 7`):
 
 | Token Form | Action |
 |---|---|
 | `# ...` | Line comment until `\n` or EOF |
 | `=name` | Define `name` at current `here` |
 | `123 @name` | Bind constant `name = 123` |
-| `,name` / `,123` | Emit primitive nibble or raw nibble |
-| `'123` / `'name` | Emit 6-nibble literal |
+| `,name` / `,123` | Emit primitive `u4` or raw `u4` |
+| `'123` / `'name` | Emit 24-bit (`6`-`u4`) literal |
 | `:name` | Emit call to `name` (`lit` + `exec`) |
 | `!name` | Execute `name` immediately (`tor exit`) |

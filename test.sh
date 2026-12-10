@@ -48,9 +48,9 @@ var pv 'inc pv! 41 pv@ exec print
 6 7 mul print -6 7 mul print 23 5 divmod print print 1 32 shl 31 shr print 12 10 xor print
 32 allot const nb nb 15 and print 0 nb ! 0 nb 16 add !
 0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
-0xAB nb 3 add putb nb 3 add getb print
-0xC nb 7 add putn nb 7 add getn print
-0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch6 nb 13 add getn print nb 18 add getn print
+0xAB nb 3 add putu8 nb 3 add getu8 print
+0xC nb 7 add putu4 nb 7 add getu4 print
+0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 10 emit
 EOF
 )
@@ -62,9 +62,9 @@ fi
 vm_nib=$(./vm repl.rom <<'EOF'
 32 allot const nb nb 15 and print 0 nb ! 0 nb 16 add !
 0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
-0xAB nb 3 add putb nb 3 add getb print
-0xC nb 7 add putn nb 7 add getn print
-0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch6 nb 13 add getn print nb 18 add getn print
+0xAB nb 3 add putu8 nb 3 add getu8 print
+0xC nb 7 add putu4 nb 7 add getu4 print
+0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 EOF
 )
 if [ "$vm_nib" != "0 -1 171 12 1 6 " ]; then
