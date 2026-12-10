@@ -9,7 +9,7 @@ $CC $CFLAGS vm.c -o vm
 
 echo "[2/6] Bootstrapping repl.rom from 1st.4th and compiling standalone JIT ./repl via elf64.4th..."
 ./vm -o repl.rom < 1st.4th
-{ cat elf64.4th; printf '\n.compile-repl\n'; } | ./vm repl.rom > repl
+{ cat elf64.4th; printf '\ncompile-repl\n'; } | ./vm repl.rom > repl
 chmod +x repl
 
 echo "[3/6] Verifying stage1.4th and self-compilation fixed points..."
@@ -18,11 +18,11 @@ head -n 1 1st.4th > line1.tmp
 ./repl < stage1.4th > s1_elf.tmp
 cmp line1.tmp s1_vm.tmp
 cmp line1.tmp s1_elf.tmp
-{ cat elf64.4th; printf '\n.compile-repl\n'; } | ./repl > repl2.tmp
+{ cat elf64.4th; printf '\ncompile-repl\n'; } | ./repl > repl2.tmp
 cmp repl repl2.tmp
 rm -f line1.tmp s1_vm.tmp s1_elf.tmp repl2.tmp
 
-echo "[4/6] Running 64-bit Forth core, hex, JIT, and arena-reuse tests..."
+echo "[4/6] Running 64-bit Forth core, hex, JIT, marker, and suffix tests..."
 out=$(./repl <<'EOF'
 1 2 add print
 0 print
@@ -38,10 +38,10 @@ def ch '- emit '0 emit '' emit ', emit '. emit 'a emit 32 emit end ch
 def t1 7 'dup exec add end t1 print
 def inc 1 add end 41 'inc exec print
 'if 'if eq print
-4096 arena .def dbl 2 mul .end 21 '.dbl exec print 21 .'dbl exec print
-4096 arena .def f 11 .end .f print
-4096 arena .def f 22 .end .f print
-4096 arena .def t 0 .end 99 '.t! '.t@ print
+marker -m def f 11 end f print -m
+marker -m def f 22 end f print -m
+def t 0 end 99 't! 't@ print
+def + 1 add end suffix 41+ print
 var pa var pb pa pb! 42 pb@! pb@@ print
 'dup@ 'dup get eq print
 var pv 'inc pv! 41 pv@ exec print
@@ -49,7 +49,7 @@ var pv 'inc pv! 41 pv@ exec print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 42 42 11 22 99 42 -1 42 42 -42 4 3 2 6 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
@@ -57,16 +57,12 @@ fi
 
 echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th)..."
 {
-    cat elf64.4th
-    printf '\n'
     cat <<'EOF'
 4000 const slot
 def inc 1 add end
 def apply exec end
 def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end
 def sys_getpid end
-.def _getpid 39 0 .scall .end
-.hook sys_getpid _getpid
 def main
     35 fib print
     -42 print
@@ -79,7 +75,13 @@ def main
     key emit
     10 emit
 end
-.compile main
+EOF
+    cat elf64.4th
+    printf '\n'
+    cat <<'EOF'
+def _getpid 39 0 scall end
+hook sys_getpid _getpid
+compile main
 EOF
 } | ./repl > fib_native
 chmod +x fib_native
@@ -92,23 +94,25 @@ fi
 rm -f fib_native
 
 {
+    cat <<'EOF'
+def c_abs end
+def c_getpid end
+def main -77 c_abs print 39 0 0 0 0 0 0 c_getpid 0 gt print 10 emit end
+EOF
     cat elf64.4th
     printf '\n'
     cat <<'EOF'
-.dyn-begin
-.need-lib libm.so.6`
-.need-lib libc.so.6`
-.imp-sym abs`
-.imp-sym syscall`
-.dyn-end
-def c_abs end
-def c_getpid end
-.def _abs    0 .got-va 1 .ccall .end
-.def _getpid 1 .got-va 7 .ccall .end
-.hook c_abs _abs
-.hook c_getpid _getpid
-def main -77 c_abs print 39 0 0 0 0 0 0 c_getpid 0 gt print 10 emit end
-.compile main
+dyn-begin
+need-lib libm.so.6`
+need-lib libc.so.6`
+imp-sym abs`
+imp-sym syscall`
+dyn-end
+def _abs    0 got-va 1 ccall end
+def _getpid 1 got-va 7 ccall end
+hook c_abs _abs
+hook c_getpid _getpid
+compile main
 EOF
 } | ./repl > ffi_native
 chmod +x ffi_native
@@ -119,7 +123,19 @@ if [ "$ffi_out" != "77 -1 " ]; then
 fi
 rm -f ffi_native
 
-echo "[6/6] Verifying bye (0 exec), fault exit codes, and CLI guards..."
+echo "[6/6] Verifying bye (0 exec), suffix errors, fault exit codes, and CLI guards..."
+bogus_vm=$(printf '99 bogus! 7 print\n' | ./vm repl.rom)
+if [ "$bogus_vm" != "?
+7 " ]; then
+    echo "FAIL: vm bogus! expected [?\\n7 ], got [$bogus_vm]" >&2
+    exit 1
+fi
+bogus_jit=$(printf '99 bogus! 7 print\n' | ./repl)
+if [ "$bogus_jit" != "?
+7 " ]; then
+    echo "FAIL: repl bogus! expected [?\\n7 ], got [$bogus_jit]" >&2
+    exit 1
+fi
 vm_bye=$(printf '1 print bye 2 print\n' | ./vm repl.rom)
 if [ "$vm_bye" != "1 " ]; then
     echo "FAIL: vm bye expected [1 ], got [$vm_bye]" >&2

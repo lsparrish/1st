@@ -33,7 +33,7 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 2. System & Header Slots ([1st.4th](1st.4th))
 
-Constants returning fixed cell addresses in `mem[1..7]`:
+Constants returning fixed cell addresses in `mem[1..6]`:
 
 | Word | Stack Effect | Cell | Description |
 |---|---|---|---|
@@ -42,14 +42,13 @@ Constants returning fixed cell addresses in `mem[1..7]`:
 | `state` | `( -- 3 )` | `3` | Compiler state (`0` = interpret, `1` = compile) |
 | `latest` | `( -- 4 )` | `4` | Cell address of newest dictionary entry |
 | `lastc` | `( -- 5 )` | `5` | Last character code read by `word` |
-| `target` | `( -- 6 )` | `6` | Cell address of active `arena` descriptor |
-| `evalv` | `( -- 7 )` | `7` | XT of active token evaluator (`eval2`) |
+| `evalv` | `( -- 6 )` | `6` | XT of active token evaluator (`eval2`) |
 
 ---
 
-## 3. Reader Syntax, Literals & Affixes
+## 3. Reader Syntax, Literals & Suffixes
 
-Handled by `eval2` and `number` in Stage 3:
+Handled by `eval2`, `eval1`, and `number` in Stage 3:
 
 | Syntax | Stack Effect | Description |
 |---|---|---|
@@ -58,12 +57,10 @@ Handled by `eval2` and `number` in Stage 3:
 | `0x...`, `-0x...` | `( -- n )` | 64-bit hexadecimal literal (case-insensitive) |
 | `'c` | `( -- ascii )` | 2-char character literal (e.g. `'a`, `''`, `'0`, `` '` ``) |
 | `'word` | `( -- xt )` | Prefix `'`: quote XT of `word` instead of calling/compiling it |
-| `.word` | *(varies)* | Prefix `.`: resolve/define `word` in the active `target` arena |
-| `'.word` / `.'word` | `( -- xt )` | Combined prefixes: XT of `word` in the `target` arena |
 | `word@` | `( -- val )` | Suffix `@`: run/compile `word` then `get` |
 | `word!` | `( val -- )` | Suffix `!`: run/compile `word` then `put` |
-| `word@@`, `word@!`, ... | *(varies)* | Chained suffixes execute left-to-right (up to 31 suffixes) |
-| `'word!`, `'.word@`, ... | *(varies)* | Prefixes compose with suffixes (`'word` then `put` / `get`) |
+| `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (`flags = 3`) chains left-to-right |
+| `'word!`, ... | *(varies)* | Prefix `'` composes with suffixes (`'word` then `put` / `get`) |
 
 ---
 
@@ -152,28 +149,29 @@ All control-flow words are immediate.
 
 ---
 
-## 8. Compiler, Dictionary, Arenas & REPL
+## 8. Compiler, Dictionary, Markers & REPL
 
-Dictionary entries occupy 4 cells: `[link, hash, xt, flags]` (`flags`: `0`=normal, `1`=immediate, `2`=hidden).
+Dictionary entries occupy 4 cells: `[link, hash, xt, flags]` (`flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
 
 | Word | Stack Effect | Description |
 |---|---|---|
 | `word` | `( -- addr len )` | Read next whitespace-delimited token into `pad` (`len == 0` on EOF) |
 | `hash` | `( addr len -- h )` | Case-insensitive DJB2 hash (`seed = 5381`) |
 | `mkentry` | `( xt link flags hash -- )` | Emit 4-cell dictionary entry and update `latest` |
+| `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register entry via `mkentry` |
 | `findin` | `( hash dict -- entry \| 0 )` | Search dictionary chain starting at `dict`, skipping `flags == 2` |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
-| `find2` | `( addr len -- entry \| 0 )` | Search main dictionary, then `target` dictionary if `.` prefix set |
 | `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-nibble op or emit call |
-| `number` | `( addr len -- n -1 \| 0 )` | Parse decimal or `0x` hex literal |
+| `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
+| `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `digit` | `( c -- d \| -1 )` | Convert ASCII digit `'0'..'9'`, `'a'..'f'`, `'A'..'F'` |
-| `affix` | `( addr len -- addr' len' )` | Strip `'` / `.` prefixes into `xtf`/`tgtf` and `@`/`!` suffixes into `sfx` |
-| `xt` | `( -- xt )` (`<name>`) | Read next word and return its XT |
-| `eval2` | `( addr len -- )` | Stage 3 token evaluator stored in `evalv` |
+| `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
+| `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
+| `@` | `( cell -- val )` | Suffix alias for `get` (`flags = 3`) |
+| `!` | `( val cell -- )` | Suffix alias for `put` (`flags = 3`) |
+| `eval1` | `( addr len -- ok )` | Recursive token evaluator for `find`, `suffix`, `'word`, and `number` |
+| `eval2` | `( addr len -- )` | Stage 3 token evaluator stored in `evalv` (handles `'c` then calls `eval1`) |
 | `repl` | `( -- )` | Main read-eval loop |
-| `arena` | `( cell -- )` | Initialize a target arena descriptor at `cell` (`here = (cell+2)*16`, `latest = 0`) and set `target` |
-| `swaplat` | `( -- )` | Swap `latest` with `target`'s `latest` |
-| `swaphere` | `( -- )` | Swap `here` with `target`'s `here` |
 
 ---
 
@@ -190,22 +188,23 @@ Dictionary entries occupy 4 cells: `[link, hash, xt, flags]` (`flags`: `0`=norma
 
 ## 10. `elf64.4th` Compiler, FFI & JIT API
 
-[elf64.4th](elf64.4th) installs into a `4096 arena`; call its words with the `.` target prefix:
+Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` and registers `marker -elf` so compiled images exclude the compiler itself.
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `.compile` | `( -- )` (`<word>`) | Compile main-dictionary `<word>` (and reachable callees) to standalone x86-64 ELF64 on stdout |
-| `.compile-repl` | `( -- )` | Emit self-compiled standalone x86-64 JIT `./repl` binary on stdout |
-| `.hook` | `( -- )` (`<main> <emit>`) | Bind main-dictionary stub `<main>` XT to custom native emitter `<emit>` in target arena |
-| `.scall` | `( arg... nr nargs -- ret )` | Emitter: invoke Linux x86-64 `syscall` with `0..6` stack arguments |
-| `.dyn-begin` | `( -- )` | Begin dynamic ELF64 header (`PT_INTERP` = `/lib64/ld-linux-x86-64.so.2`) |
-| `.need-lib` | `( -- )` (`<lib>\``) | Add `DT_NEEDED` shared library terminated by backtick `` ` `` |
-| `.imp-sym` | `( -- )` (`<sym>\``) | Add dynamic symbol import terminated by backtick `` ` `` |
-| `.dyn-end` | `( -- )` | Finalize `.dynsym`, `.hash`, `.rela.dyn`, `.dynamic`, and GOT slots |
-| `.got-va` | `( idx -- va )` | Return virtual address of GOT entry `idx` |
-| `.ccall` | `( arg... got_va nargs -- ret )` | Emitter: call SysV x86-64 C function via `got_va` with `nargs` stack arguments |
-| `.jit-compile` | `( xt -- native_va )` | Runtime JIT entry called by native stubs when `[r15 + xt*4] == 0` |
-| `.jit-putn` | `( nib addr -- )` | Native `putn` implementation that also zeros `BC_MAP[addr]` on write |
+| `-elf` | `( -- )` | `marker` word that rolls back `elf64.4th` definitions and buffers |
+| `compile` | `( -- )` (`<word>`) | Compile main-dictionary `<word>` (and reachable callees) to standalone x86-64 ELF64 on stdout |
+| `compile-repl` | `( -- )` | Emit self-compiled standalone x86-64 JIT `./repl` binary on stdout |
+| `hook` | `( -- )` (`<main> <emit>`) | Bind main-dictionary stub `<main>` XT to custom native emitter `<emit>` |
+| `scall` | `( arg... nr nargs -- ret )` | Emitter: invoke Linux x86-64 `syscall` with `0..6` stack arguments |
+| `dyn-begin` | `( -- )` | Begin dynamic ELF64 header (`PT_INTERP` = `/lib64/ld-linux-x86-64.so.2`) |
+| `need-lib` | `( -- )` (`<lib>\``) | Add `DT_NEEDED` shared library terminated by backtick `` ` `` |
+| `imp-sym` | `( -- )` (`<sym>\``) | Add dynamic symbol import terminated by backtick `` ` `` |
+| `dyn-end` | `( -- )` | Finalize `.dynsym`, `.hash`, `.rela.dyn`, `.dynamic`, and GOT slots |
+| `got-va` | `( idx -- va )` | Return virtual address of GOT entry `idx` |
+| `ccall` | `( arg... got_va nargs -- ret )` | Emitter: call SysV x86-64 C function via `got_va` with `nargs` stack arguments |
+| `jit-compile` | `( xt -- native_va )` | Runtime JIT entry called by native stubs when `[r15 + xt*4] == 0` |
+| `jit-putn` | `( nib addr -- )` | Native `putn` implementation that also zeros `BC_MAP[addr]` on write |
 
 ---
 
