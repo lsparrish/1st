@@ -210,13 +210,14 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (509 nibbles, `org = 128`). Symbols resolve via `0x8000 + (hash & 0xfff)` or via the 64-bit `optable` MPH for the 16 primitives:
+Used internally on line 1 of [1st.4th](1st.4th) (501 nibbles, `origin = 128`). Stage 2's 16 bootstrap symbols resolve via a 16-cell MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the 64-bit `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-nibble prefix table (`c & 7`):
 
 | Token Form | Action |
 |---|---|
-| `name=` | Define `name` at current `here` |
-| `123 name@` | Bind constant `name = 123` |
-| `name,` / `123,` | Emit primitive nibble or raw nibble |
-| `123'` | Emit 6-nibble literal |
-| `name:` | Emit call to `name` (`litref` + `exec`) |
-| `name!` | Execute `name` immediately (`tor exit`) |
+| `# ...` | Line comment until `\n` or EOF |
+| `=name` | Define `name` at current `here` |
+| `123 @name` | Bind constant `name = 123` |
+| `,name` / `,123` | Emit primitive nibble or raw nibble |
+| `'123` / `'name` | Emit 6-nibble literal |
+| `:name` | Emit call to `name` (`lit` + `exec`) |
+| `!name` | Execute `name` immediately (`tor exit`) |

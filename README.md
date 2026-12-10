@@ -9,7 +9,7 @@ A self-hosting, 64-bit nibble-stream Forth and x86-64 ELF64 compiler/JIT in four
 | File | Role |
 |---|---|
 | [vm.c](vm.c) | 16-opcode, 64-bit nibble-stream VM (`HEAP = 131072` cells, `STACK = 1024`) |
-| [1st.4th](1st.4th) | Stage 1 (509-nibble hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
+| [1st.4th](1st.4th) | Stage 1 (501-nibble hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
 | [stage1.4th](stage1.4th) | Pure-Forth assembler that regenerates line 1 of [1st.4th](1st.4th) byte-for-byte |
 | [elf64.4th](elf64.4th) | Unified x86-64 ELF64 AOT compiler, SysV C FFI builder, and self-compiling JIT |
 | [test.sh](test.sh) | End-to-end build, fixed-point, AOT, FFI, and fault verification suite |
@@ -85,7 +85,7 @@ Instructions are 4-bit nibbles packed big-endian (MSN first) into 64-bit cells (
 
 ### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A 509-nibble hex reader/assembler. It searches no symbol table for primitives—instead, [stage1.4th](stage1.4th) discovers a minimal perfect hash seed (`opseed`) at assembly time so all 16 primitive names hash to distinct 4-bit nibbles packed into a single 64-bit `optable` constant.
+1. **Stage 1 (line 1 of `1st.4th`)**: A 501-nibble hex reader/assembler. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single 64-bit `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-cell `symbol-table` allocated at initial `here`), while the 7 single-character prefixes dispatch through a single 14-nibble prefix table indexed by `c & 7`.
 2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-cell dictionary entries) and installs `compex`, which automatically inlines any word whose body is `<op> exit` (`op > 2`) as a single nibble.
 3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `ult`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `marker` dictionary checkpoints, and the prefix/suffix reader (`eval2`).
 
