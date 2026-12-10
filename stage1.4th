@@ -1,4 +1,4 @@
-# stage1.4th - Pure-Forth assembler for line 1 of 1st.4th (501-nibble Stage 1)
+# stage1.4th - Pure-Forth assembler for line 1 of 1st.4th (451-nibble Stage 1)
 # Assembles the 16-op 64-bit nibble-stream Stage 1 bootstrap at origin = 128.
 # Uses two 1-seed minimal perfect hashes (h & 15):
 #   - 16 VM primitives packed into a 1-cell `opcode-table`
@@ -16,75 +16,41 @@ marker -stage1
 16   const bucket-count         # Number of MPH buckets (4-bit index: 0..15)
 8    const prefix-slots         # Prefix dispatch table slots (indexed by char & 7)
 14   const prefix-nibbles       # Width of packed 56-bit prefix offset table in nibbles
-2    const here-cell            # VM header slot holding `here`
+32   const here-addr            # VM header nibble address holding `here`
 
-1024 allot const image          # Assembled nibble buffer (1 nibble/cell; up to 1024 nibbles)
-256  allot const fixup-sites    # Target nibble address of each 3-nibble forward reference
-256  allot const fixup-labels   # Label variable pointer for each forward reference
-256  allot const name-chars     # Packed ASCII characters of the current 16-name set
-16   allot const name-starts    # Start cell address in name-chars for name i
-16   allot const name-lengths   # Character length of name i
-16   allot const seen-buckets   # Scratch table for MPH collision detection
-8    allot const prefix-handlers # Maps prefix slot (char & 7) -> handler label variable
+def cells 4 shl end
 
-var cursor                      # Current target nibble address (starts at origin)
+64   cells allot const fixup-sites    # Target nibble address of each 3-nibble forward reference
+64   cells allot const fixup-labels   # Label variable pointer for each forward reference
+512  allot const name-chars           # Packed ASCII bytes of the current 16-name set
+16   cells allot const name-starts    # Start nibble address in name-chars for name i
+16   cells allot const name-lengths   # Character length of name i
+8    cells allot const prefix-handlers # Maps prefix slot (char & 7) -> handler label variable
+
+var image-base                  # Host `here` where Stage 1 assembly starts
 var fixup-count                 # Number of recorded forward label fixups
 var prefix-table-site           # Target nibble address of the 14-nibble prefix literal
 
-# --- Image buffer and nibble emission ----------------------------------------
+# --- Image addressing and nibble emission ------------------------------------
 
-# ( addr -- cell ) Map a target nibble address to its cell in `image`.
-def image-cell   origin sub image add end
+# ( -- addr ) Current target nibble address (relative to `origin`).
+def cursor       here@ image-base@ sub origin add end
 
-# ( nibble -- ) Emit one 4-bit nibble at `cursor` and advance `cursor`.
-def emit-nibble  15 and cursor@ image-cell !  cursor@ 1 add cursor! end
+# ( addr -- nib_addr ) Map a target nibble address to its host nibble address.
+def image-addr   origin sub image-base@ add end
 
-# ( count -- ) Emit `count` zero nibbles at `cursor`.
-def emit-zeros   begin dup while 0 emit-nibble 1 sub repeat drop end
+# ( count -- ) Emit `count` zero nibbles at `here`.
+def emit-zeros   begin dup while 0 emitn 1 sub repeat drop end
 
-# ( value bits -- ) Emit `bits / 4` nibbles of `value` MSB-first at `cursor`.
-def emit-nibbles
-    begin dup while
-        4 sub
-        over over shr emit-nibble
-    repeat
-    drop drop
-end
-
-# ( value bits addr -- ) Write `bits / 4` nibbles of `value` MSB-first into `image` at `addr`.
+# ( value bits addr -- ) Write `bits / 4` nibbles of `value` MSB-first at target `addr`.
 def write-nibbles
     tor
     begin dup while
         4 sub
-        over over shr 15 and rget image-cell !
+        over over shr rget image-addr putn
         fromr 1 add tor
     repeat
     fromr drop drop drop
-end
-
-# ( value bits -- flag ) Return -1 if `value` fits in signed `bits`-bit two's complement.
-def fits-signed?
-    1 swap 1 sub shl
-    dup rot add
-    swap 1 shl ult
-end
-
-# ( value -- bits ) Minimum 4-bit-aligned signed width (4..64) needed to encode `value`.
-def signed-width
-    4 begin
-        dup 64 lt if over over fits-signed? zeq else 0 then
-    while
-        4 add
-    repeat
-    swap drop
-end
-
-# ( value -- ) Emit minimal signed variable-width VM `lit` instruction (`1`, width-1, nibbles).
-def literal,
-    1 emit-nibble
-    dup signed-width
-    dup 2 shr 1 sub emit-nibble
-    emit-nibbles
 end
 
 # --- Labels, fixups, and target VM instruction DSL ---------------------------
@@ -93,59 +59,59 @@ end
 def label           var end
 
 # ( label -- ) Bind a label variable to the current `cursor`.
-def mark            cursor@ swap ! end
+def mark            cursor swap ! end
 
-# ( label -- ) Emit a fixed 5-nibble 12-bit `lit` (`1 2 xxx`) and record a fixup.
+# ( label -- ) Emit a fixed 5-nibble 12-bit `lit` (`1 3 xxx`) and record a fixup.
 # Fixed 3 nibbles cover addresses 0..2047 so branch sizes stay fixed before resolution.
 def push-label,
-    1 emit-nibble 2 emit-nibble
-    fixup-count@ fixup-labels add !
-    cursor@ fixup-count@ fixup-sites add !
+    1 emitn 3 emitn
+    fixup-count@ cells fixup-labels add !
+    cursor fixup-count@ cells fixup-sites add !
     fixup-count@ 1 add fixup-count!
     3 emit-zeros
 end
 
 # ( label -- ) Emit conditional branch (`zbranch` = 2) or subroutine call (`exec` = 3).
-def jump-if-zero,   push-label, 2 emit-nibble end
-def call,           push-label, 3 emit-nibble end
+def jump-if-zero,   push-label, 2 emitn end
+def call,           push-label, 3 emitn end
 
 # Target VM primitive opcode emitters (trailing comma marks target emission).
-def exit,           0  emit-nibble end
-def dup,            4  emit-nibble end
-def drop,           5  emit-nibble end
-def swap,           6  emit-nibble end
-def to-return,      7  emit-nibble end
-def from-return,    8  emit-nibble end
-def get,            9  emit-nibble end
-def put,            10 emit-nibble end
-def add,            11 emit-nibble end
-def nand,           12 emit-nibble end
-def shift-right,    13 emit-nibble end
-def less-than,      14 emit-nibble end
-def syscall,        15 emit-nibble end
+def exit,           0  emitn end
+def dup,            4  emitn end
+def drop,           5  emitn end
+def swap,           6  emitn end
+def to-return,      7  emitn end
+def from-return,    8  emitn end
+def get,            9  emitn emitn end
+def put,            10 emitn emitn end
+def add,            11 emitn end
+def nand,           12 emitn end
+def shift-right,    13 emitn end
+def less-than,      14 emitn end
+def syscall,        15 emitn end
 
 # Zero-cost target macros expanding to minimal 4-bit opcode sequences.
 # Unconditional `jump,` uses `tor exit` (saves a literal vs `0 lit target zbranch`).
 def jump,              push-label, to-return, exit, end
-def jump-if-at-least,  swap literal, less-than, jump-if-zero, end
-def jump-if-equal,     swap neg literal, add, jump-if-zero, end
+def jump-if-at-least,  swap emitlit less-than, jump-if-zero, end
+def jump-if-equal,     swap neg emitlit add, jump-if-zero, end
 def bitwise-not,       dup, nand, end
 def bitwise-and,       nand, bitwise-not, end
-def mask,              literal, bitwise-and, end
-def nip,               swap, drop, end
+def mask,              emitlit bitwise-and, end
 def shift-left-1,      dup, add, end
 def shift-left-2,      shift-left-1, shift-left-1, end
 def shift-left-3,      shift-left-2, shift-left-1, end
+def shift-left-4,      shift-left-2, shift-left-2, end
 def times-10,          dup, shift-left-2, add, shift-left-1, end
-def read-byte,         1 literal, syscall, end
-def get-here,          here-cell literal, get, end
-def put-here,          here-cell literal, put, end
+def read-byte,         1 emitlit syscall, end
+def get-here,          here-addr emitlit 0 get, end
+def put-here,          here-addr emitlit 0 put, end
 
 # ( index -- ) Patch recorded 3-nibble forward/backward reference `index` with its target PC.
 def patch-fixup
-    dup fixup-labels add @ @
+    dup cells fixup-labels add @ @
     12
-    rot fixup-sites add @
+    rot cells fixup-sites add @
     write-nibbles
 end
 
@@ -163,29 +129,29 @@ end
 # ( default-label -- ) Point every prefix slot (0..7) at `default-label`.
 def reset-prefix-table
     0 begin dup prefix-slots lt while
-        over over prefix-handlers add !
+        over over cells prefix-handlers add !
         1 add
     repeat
     drop drop
 end
 
 # ( label char -- ) Register a prefix handler label into slot `(char & 7)`.
-def on-prefix  7 and prefix-handlers add ! end
+def on-prefix  7 and cells prefix-handlers add ! end
 
-# ( -- ) Emit a 56-bit signed `lit` (`1 13` + 14 placeholder nibbles) for the prefix table.
+# ( -- ) Emit a 56-bit signed `lit` (`1 14` + 14 placeholder nibbles) for the prefix table.
 # Slot 7 (`'`) sits at offset 0 (`prefix-base`), so byte 7 sign-extends from bit 55 (0) to 0x00.
 def emit-prefix-table,
-    1 emit-nibble 13 emit-nibble
-    cursor@ prefix-table-site!
+    1 emitn 14 emitn
+    cursor prefix-table-site!
     prefix-nibbles emit-zeros
 end
 
 # ( base -- ) Pack prefix handler offsets (< 128 nibbles from `base`) into `prefix-table-site`.
 def resolve-prefix-table
-    7 prefix-handlers add @ @ over eq zeq if -1 sys then
+    7 cells prefix-handlers add @ @ over eq zeq if -1 sys then
     tor 0
     0 begin dup 7 lt while
-        dup prefix-handlers add @ @ rget sub
+        dup cells prefix-handlers add @ @ rget sub
         dup 128 ult zeq if -1 sys then
         over 3 shl shl
         rot or swap
@@ -197,13 +163,13 @@ end
 
 # --- Minimal perfect hash generator ------------------------------------------
 
-# ( src len dst -- dst' ) Copy `len` cells from `src` to `dst`, returning updated `dst`.
-def copy-cells
+# ( src len dst -- dst' ) Copy `len` bytes from `src` to `dst`, returning updated `dst`.
+def copy-bytes
     tor
     begin dup while
-        over @ rget !
-        fromr 1 add tor
-        swap 1 add swap 1 sub
+        over getb rget putb
+        fromr 2 add tor
+        swap 2 add swap 1 sub
     repeat
     drop drop fromr
 end
@@ -211,10 +177,10 @@ end
 # ( dst index -- dst' ) Read one name into `name-chars` at `dst` and record its span.
 def read-name
     tor
-    dup rget name-starts add !
+    dup rget cells name-starts add !
     word
-    dup fromr name-lengths add !
-    rot copy-cells
+    dup fromr cells name-lengths add !
+    rot copy-bytes
 end
 
 # Read the next 16 whitespace-delimited names into `name-chars` for MPH search.
@@ -237,35 +203,34 @@ end
 def hash-token
     tor
     begin dup while
-        over @ fromr swap mix-char tor
-        swap 1 add swap 1 sub
+        over getb fromr swap mix-char tor
+        swap 2 add swap 1 sub
     repeat
     drop drop fromr
 end
 
 # ( index seed -- bucket ) Compute 4-bit MPH bucket `(hash & 15)` for name `index`.
 def name-bucket
-    over name-starts add @
-    rot  name-lengths add @
+    over cells name-starts add @
+    rot  cells name-lengths add @
     rot  hash-token
     15 and
 end
 
 # ( seed -- ok ) Return -1 if `seed` maps all 16 names to distinct 4-bit buckets.
 def seed-unique?
-    tor
+    tor 0
     0 begin dup bucket-count lt while
-        dup rget name-bucket seen-buckets add
-        dup @ rget eq if drop drop fromr drop 0 exit then
-        rget swap !
+        1 over rget name-bucket shl
+        rot over over and if drop drop drop fromr drop 0 exit then
+        or swap
         1 add
     repeat
-    drop fromr drop -1
+    drop drop fromr drop -1
 end
 
 # ( -- seed ) Find smallest non-negative minimal perfect hash seed (aborts after 4M tries).
 def find-hash-seed
-    0 begin dup bucket-count lt while -1 over seen-buckets add ! 1 add repeat drop
     0 begin dup seed-unique? zeq while
         1 add
         dup 4194304 lt zeq if -1 sys then
@@ -290,10 +255,10 @@ end
 # ( nibble -- ) Print `0..15` as lowercase hex ASCII (`0..9`, `a..f`).
 def print-hex-nibble  dup 9 gt 39 and add '0 add emit end
 
-# Print the assembled Stage 1 nibble stream in `image` as a single hex line.
+# Print the assembled Stage 1 nibble stream starting at `image-base` as a single hex line.
 def print-hex-image
-    origin begin dup cursor@ lt while
-        dup image-cell @ print-hex-nibble
+    image-base@ begin dup here@ lt while
+        dup getn print-hex-nibble
         1 add
     repeat
     drop 10 emit
@@ -304,10 +269,17 @@ end
 label main-loop        label non-whitespace   label dispatch-prefix
 label read-primitive   label read-atom        label parse-number      label number-loop      label drop-and-exit
 label read-symbol-slot label hash-symbol-slot label word-hash-loop    label lookup-symbol    label lookup-primitive
-label prefix-base      label prefix-literal   label compile-literal   label literal-loop     label just-exit
+label prefix-base      label prefix-literal   label compile-literal   label just-exit
 label prefix-define    label prefix-constant  label prefix-execute    label prefix-call      label prefix-comment
-label prefix-emit      label compile-nibble   label shift-loop        label shift-done
+label prefix-emit      label compile-nibble
 label symbol-table     label stage2-origin
+
+# Place the 16-cell symbol table immediately after Stage 1 (16-nibble aligned) and start Stage 2 after it.
+def place-symbol-table
+    cursor 15 add 4 shr 4 shl dup symbol-table!
+    bucket-count 4 shl add dup stage2-origin!
+    2048 ult zeq if -1 sys then
+end
 
 # Read the 16 VM primitive names in opcode order 0..15 (no comments on this line) and solve MPH.
 read-names exit lit zbranch exec dup drop swap tor fromr get put add nand shr lt sys
@@ -329,7 +301,7 @@ prefix-emit     ', on-prefix
 prefix-define   '= on-prefix
 prefix-literal  '' on-prefix
 
-origin cursor!
+here@ image-base!
 0 fixup-count!
 
 # Reserve 16 zero-initialized cells right after Stage 1 for the MPH symbol table.
@@ -372,22 +344,22 @@ read-atom mark
 
 # ( first-digit -- n ) Parse unsigned decimal literal until non-digit (< '0').
 parse-number mark
-    0 literal, swap,
+    0 emitlit swap,
 number-loop mark
-    '0 neg literal, add, swap,
+    '0 neg emitlit add, swap,
     times-10, add,
     read-byte,
     dup, '0 number-loop jump-if-at-least,
 drop-and-exit mark
     drop, exit,
 
-# ( -- slot ) / ( first-char -- slot ) Map Stage 2 symbol to `symbol-table + (h & 15)`.
+# ( -- slot ) / ( first-char -- slot ) Map Stage 2 symbol to `symbol-table + (h & 15) * 16`.
 read-symbol-slot mark
     read-byte,
 hash-symbol-slot mark
-    symbol-seed literal, swap,
+    symbol-seed emitlit swap,
     word-hash-loop call,
-    15 mask,
+    15 mask, shift-left-4,
     symbol-table push-label, add,
     exit,
 
@@ -395,7 +367,7 @@ hash-symbol-slot mark
 word-hash-loop mark
     to-return,
     dup, shift-left-2,
-    swap, 2 literal, shift-right,
+    swap, 2 emitlit shift-right,
     add, from-return, add,
     read-byte,
     dup, 'a word-hash-loop jump-if-at-least,
@@ -405,34 +377,29 @@ word-hash-loop mark
 # ( first-char -- value ) Fetch Stage 2 symbol from the 16-cell table.
 lookup-symbol mark
     hash-symbol-slot call,
-    get,
+    0 get,
     exit,
 
 # ( first-char -- opcode ) Hash VM primitive with `opcode-seed` and decode from `opcode-table`.
 lookup-primitive mark
-    opcode-seed literal, swap,
+    opcode-seed emitlit swap,
     word-hash-loop call,
     shift-left-2,
-    opcode-table literal, swap, shift-right,
+    opcode-table emitlit swap, shift-right,
     15 mask,
     exit,
 
 # Prefix handlers sit within `prefix-base..prefix-base+127` so every offset fits in 7 bits.
 # `'` (slot 7) is placed at offset 0 so the 14-nibble prefix literal stays non-negative.
 prefix-base mark
-# `'atom` ( -- ) Compile a 6-nibble signed literal (`1 5` + 24-bit payload) at `here`.
-# Adds `0x15000000` so the `1 5` header is emitted inside the same 28..0 nibble shift loop.
+# `'atom` ( -- ) Compile a 6-nibble signed literal (`1 6` + 24-bit payload) at `here`.
+# Adds `0x16000000` so the `1 6` header is written in a single 8-nibble `put`.
 prefix-literal mark
     read-atom call,
 compile-literal mark
-    0x15000000 literal, add,
-    28 literal,
-literal-loop mark
-    to-return, dup, from-return, dup, to-return, shift-right,
-    compile-nibble call,
-    from-return, -4 literal, add,
-    dup, 0 literal-loop jump-if-at-least,
-    drop, drop,
+    0x16000000 emitlit add,
+    get-here, dup, 8 emitlit add, put-here,
+    8 put,
 just-exit mark
     exit,
 
@@ -441,7 +408,7 @@ prefix-define mark
     get-here,
 # `@name` ( val -- ) Bind TOS value into symbol table slot for `name`.
 prefix-constant mark
-    read-symbol-slot call, put, exit,
+    read-symbol-slot call, 0 put, exit,
 
 # `!atom` ( -- ) Immediately execute the resolved XT via return stack.
 prefix-execute mark
@@ -449,7 +416,7 @@ prefix-execute mark
 
 # `:atom` ( -- ) Compile call to atom: emit 6-nibble literal of XT, then tail-emit `exec` (3).
 prefix-call mark
-    prefix-literal call, 3 literal, compile-nibble jump,
+    prefix-literal call, 3 emitlit compile-nibble jump,
 
 # `#` prefix: consume characters until newline ('\n' = 10) or EOF (< 0).
 prefix-comment mark
@@ -459,29 +426,12 @@ prefix-comment mark
     exit,
 
 # `,atom` ( -- ) Emit raw 4-bit nibble at `here` and increment `here`.
-# Computes big-endian bit shift `(15 - (here & 15)) * 4` via `(~here) & 15`.
 prefix-emit mark
     read-primitive call,
 compile-nibble mark
-    15 mask,
-    get-here, dup, 1 literal, add, put-here,
-    dup, 4 literal, shift-right, to-return,
-    bitwise-not, 15 mask, shift-left-2,
-shift-loop mark
-    dup, shift-done jump-if-zero,
-    swap, shift-left-1, swap,
-    -1 literal, add, shift-loop jump,
-shift-done mark
-    drop,
-    from-return, dup, to-return, get, add,
-    from-return, put, exit,
+    get-here, dup, 1 emitlit add, put-here,
+    1 put, exit,
 
-# Place the 16-cell symbol table immediately after Stage 1 (cell-aligned) and start Stage 2 after it.
-def place-symbol-table
-    cursor@ 15 add 4 shr dup symbol-table!
-    bucket-count add 4 shl dup stage2-origin!
-    2048 ult zeq if -1 sys then
-end
 place-symbol-table
 
 # Resolve fixups, pack the prefix table, emit Stage 1 hex, and roll back via `-stage1`.

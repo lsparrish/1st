@@ -9,7 +9,7 @@ A self-hosting, 64-bit nibble-stream Forth and x86-64 ELF64 compiler/JIT in four
 | File | Role |
 |---|---|
 | [vm.c](vm.c) | 16-opcode, 64-bit nibble-stream VM (`HEAP = 131072` cells, `STACK = 1024`) |
-| [1st.4th](1st.4th) | Stage 1 (501-nibble hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
+| [1st.4th](1st.4th) | Stage 1 (451-nibble hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
 | [stage1.4th](stage1.4th) | Pure-Forth assembler that regenerates line 1 of [1st.4th](1st.4th) byte-for-byte |
 | [elf64.4th](elf64.4th) | Unified x86-64 ELF64 AOT compiler, SysV C FFI builder, and self-compiling JIT |
 | [test.sh](test.sh) | End-to-end build, fixed-point, AOT, FFI, and fault verification suite |
@@ -49,12 +49,12 @@ chmod +x repl
 
 ### The 16-Opcode Nibble VM ([vm.c](vm.c))
 
-Instructions are 4-bit nibbles packed big-endian (MSN first) into 64-bit cells (`16` nibbles per cell). Bytecode addresses (`xt`, `ip`, `here`) are **nibble indices**; memory access (`get`, `put`) operates on **cell indices** (`mem[0..131071]`).
+Instructions are 4-bit nibbles packed big-endian (MSN first) into 64-bit cells (`16` nibbles per cell). All addresses (`xt`, `ip`, `here`, `get`, `put`) share a single **nibble-addressed** memory space (`0..2097151` across `131072` cells). The three variable-width opcodes (`lit`, `get`, `put`) take a 4-bit inline width nibble `w` where `0 -> 16` (`1..15` nibbles, `0` = full 64-bit cell).
 
 | Nibble | Name | Stack Effect | Semantics |
 |---|---|---|---|
 | `0x0` | `exit` | `( -- )` | Pop return stack into `ip` |
-| `0x1` | `lit` | `( -- x )` | Read `n = next_nib + 1` nibbles, sign-extend from `4*n` bits |
+| `0x1` | `lit` | `( -- x )` | Read `w = next_nib` (`0 -> 16`) nibbles MSB-first, sign-extend from `4*w` bits |
 | `0x2` | `zbranch` | `( cond target -- )` | Jump to nibble `target` if `cond == 0` |
 | `0x3` | `exec` | `( target -- )` | Push `ip` to return stack, jump to `target` (`0` halts) |
 | `0x4` | `dup` | `( x -- x x )` | Duplicate top of data stack |
@@ -62,8 +62,8 @@ Instructions are 4-bit nibbles packed big-endian (MSN first) into 64-bit cells (
 | `0x6` | `swap` | `( a b -- b a )` | Swap top two items |
 | `0x7` | `tor` | `( x -- )` | Move top of data stack to return stack |
 | `0x8` | `fromr` | `( -- x )` | Move top of return stack to data stack |
-| `0x9` | `get` | `( cell -- val )` | `mem[cell]` |
-| `0xa` | `put` | `( val cell -- )` | `mem[cell] = val` |
+| `0x9` | `get` | `( addr -- val )` | Load `w = next_nib` (`0 -> 16`) nibbles MSB-first from nibble `addr`, zero-extended |
+| `0xa` | `put` | `( val addr -- )` | Store low `4*w` bits of `val` MSB-first into `w = next_nib` (`0 -> 16`) nibbles at `addr` |
 | `0xb` | `add` | `( a b -- a+b )` | 64-bit wrapping addition |
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
@@ -74,19 +74,19 @@ Instructions are 4-bit nibbles packed big-endian (MSN first) into 64-bit cells (
 
 `.rom` snapshots are serialized as portable big-endian 64-bit cells, matching MSB-first nibble order on disk.
 
-- `mem[0]`: Reserved (`0`, used by `load_stream` to auto-detect binary `.rom` vs. hex text)
-- `mem[1]` (`entry`): Entrypoint nibble address (`128`, i.e. cell `8`)
-- `mem[2]` (`here`): Next free nibble address
-- `mem[3]` (`state`): `0` = interpret, `1` = compile
-- `mem[4]` (`latest`): Head cell of the active dictionary linked list
-- `mem[5]` (`lastc`): Last byte read by `word` (used by `#` comments)
-- `mem[6]` (`evalv`): XT of active evaluator (`eval` in Stage 2, `eval2` in Stage 3)
-- Cell `128000` (`pad`): Scratch buffer for `word`
+- `mem[0]` (`0`): Reserved (`0`, used by `load_stream` to auto-detect binary `.rom` vs. hex text)
+- `mem[1]` (`16`, `entry`): Entrypoint nibble address (`128`, i.e. cell `8`)
+- `mem[2]` (`32`, `here`): Next free nibble address
+- `mem[3]` (`48`, `state`): `0` = interpret, `1` = compile
+- `mem[4]` (`64`, `latest`): Nibble address of head of the active dictionary linked list
+- `mem[5]` (`80`, `lastc`): Last byte read by `word` (used by `#` comments)
+- `mem[6]` (`96`, `evalv`): XT of active evaluator (Stage 2 bootstrap evaluator, then `eval2` in Stage 3)
+- Nibble `2048000` (Cell `128000`, `pad`): Scratch buffer for `word` (packed 2-nibble bytes)
 
 ### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A 501-nibble hex reader/assembler. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single 64-bit `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-cell `symbol-table` allocated at initial `here`), while the 7 single-character prefixes dispatch through a single 14-nibble prefix table indexed by `c & 7`.
-2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-cell dictionary entries) and installs `compex`, which automatically inlines any word whose body is `<op> exit` (`op > 2`) as a single nibble.
+1. **Stage 1 (line 1 of `1st.4th`)**: A 451-nibble hex reader/assembler. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single 64-bit `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-cell `symbol-table` allocated at initial `here`), while the 7 single-character prefixes dispatch through a single 14-nibble prefix table indexed by `c & 7`.
+2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-cell dictionary entries) and installs `compex`, which automatically inlines `<op> exit` (`op > 2`) as 1 nibble and `<get|put> <w> exit` as 2 nibbles.
 3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `ult`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `marker` dictionary checkpoints, and the prefix/suffix reader (`eval2`).
 
 ## Prefix & Suffix Grammar
@@ -117,7 +117,7 @@ Load user programs *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4
 ### Register Convention
 - `r14`: 64-bit data stack pointer (`[r14-8]` is TOS, grows upward)
 - `rbx`: VM `mem` base (`mem[0..131071]`)
-- `r15`: `BC_MAP` base (32-bit native VA per nibble address; `jit-putn` zeros entries on self-modifying writes)
+- `r15`: `BC_MAP` base (32-bit native VA per nibble address; `o_put` zeros entries on self-modifying writes)
 - `rsp`: Native return stack (16-byte aligned across SysV C FFI calls)
 
 ### AOT Compilation Example

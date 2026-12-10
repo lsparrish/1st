@@ -19,7 +19,7 @@ const main_here
 main_here 15 add 4 shr const main_cells
 
 # --- Runtime memory map & translator context slots -------------------------
-0x400000 const va               # Base load virtual address
+0x4000000 const va              # Base load virtual address
 0x100000 const sz_mem           # 128K 8-byte VM cells
 0x010000 const sz_ds            # 64 KiB data stack
 0x800000 const sz_bc            # 2M 32-bit BC_MAP entries
@@ -45,6 +45,8 @@ off_jcode sz_jcode add         const off_jend
 10   const c_exr
 11   const c_sys
 12   const c_jit
+13   const c_get
+14   const c_put
 16   const c_hooks
 144  const c_wl
 2192 const c_fix
@@ -56,25 +58,25 @@ var n_lib     var n_imp     var has_dyn
 var p_rbx     var p_r15     var p_exp
 var p_jit     var p_jitsz   var o_bye     var o_exp     var o_jit
 
-16 allot const lib_str
-32 allot const imp_str
+16 4 shl allot const lib_str
+32 4 shl allot const imp_str
 
-def ctx    aot_ctx@ end         # Hooked to off_jctx>>3 in self-compiled JIT
-def vget   ctx add @ end
-def vset   ctx add ! end
+def ctx    aot_ctx@ end         # Hooked to off_jctx<<1 in self-compiled JIT
+def vget   4 shl ctx add @ end
+def vset   4 shl ctx add ! end
 
 # --- Packed-byte buffer & 32-bit bc_map accessors ---------------------------
-def b-addr   dup 7 and 3 shl tor 3 shr c_buf vget add fromr end
-def getb     b-addr tor @ fromr shr 0xff and end
+def b-addr   dup 7 and 3 shl tor 7 not and 1 shl c_buf vget add fromr end
+def eb-get   b-addr tor @ fromr shr 0xff and end
 
-def putb
+def eb-put
     b-addr tor
     dup @ 0xff rget shl not and
     rot 0xff and fromr shl or
     swap !
 end
 
-def bc-addr  dup 1 and 5 shl tor 1 shr c_bc vget add fromr end
+def bc-addr  dup 1 and 5 shl tor 1 not and 3 shl c_bc vget add fromr end
 def bc-get   bc-addr tor @ fromr shr 0xffffffff and end
 
 def bc-set
@@ -85,7 +87,7 @@ def bc-set
 end
 
 # --- Byte emission helpers --------------------------------------------------
-def e1  c_pos vget dup 1 add c_pos vset putb end
+def e1  c_pos vget dup 1 add c_pos vset eb-put end
 def e2  dup e1 8 shr e1 end
 def e4  4 begin dup while 1 sub tor dup e1 8 shr fromr repeat drop drop end
 def e8  8 begin dup while 1 sub tor dup e1 8 shr fromr repeat drop drop end
@@ -93,10 +95,9 @@ def eb  begin dup while 1 sub tor dup rget 3 shl shr e1 fromr repeat drop drop e
 def align8   begin c_pos vget 7  and while 0 e1 repeat end
 def align16  begin c_pos vget 15 and while 0 e1 repeat end
 
-def p1  putb end
-def p2  over over p1 swap 8 shr swap 1 add p1 end
-def p4  4 begin dup while 1 sub tor over over p1 swap 8 shr swap 1 add fromr repeat drop drop drop end
-def p8  8 begin dup while 1 sub tor over over p1 swap 8 shr swap 1 add fromr repeat drop drop drop end
+def p2  over over eb-put swap 8 shr swap 1 add eb-put end
+def p4  4 begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
+def p8  8 begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
 
 def s0  begin key dup '` eq if drop 0 e1 exit then e1 again end
 
@@ -116,14 +117,14 @@ end
 
 def need-lib
     c_pos vget o_strtab@ sub
-    n_lib@ lib_str add !
+    n_lib@ 4 shl lib_str add !
     s0
     n_lib@ 1 add n_lib!
 end
 
 def imp-sym
     c_pos vget o_strtab@ sub
-    n_imp@ imp_str add !
+    n_imp@ 4 shl imp_str add !
     s0
     n_imp@ 1 add n_imp!
 end
@@ -133,7 +134,7 @@ def dyn-end
     align8
     c_pos vget o_symtab!  0 e8 0 e8 0 e8
     0 begin dup n_imp@ lt while
-        dup imp_str add @ e4
+        dup 4 shl imp_str add @ e4
         18 e1 0 e1 0 e2 0 e8 0 e8 1 add
     repeat drop
     c_pos vget o_hash!  1 e4 n_imp@ 1 add e4 0 e4
@@ -145,7 +146,7 @@ def dyn-end
     repeat drop
     c_pos vget o_dyn!
     0 begin dup n_lib@ lt while
-        1 e8 dup lib_str add @ e8 1 add
+        1 e8 dup 4 shl lib_str add @ e8 1 add
     repeat drop
     4  e8 o_hash@   va add e8
     5  e8 o_strtab@ va add e8
@@ -174,14 +175,14 @@ def phdr  # ( p_type p_flags p_offset p_vaddr p_filesz p_memsz p_align idx -- )
 end
 
 def ehdr  # ( phnum -- )
-    127 0 p1 'E 1 p1 'L 2 p1 'F 3 p1 2 4 p1 1 5 p1 1 6 p1
+    127 0 eb-put 'E 1 eb-put 'L 2 eb-put 'F 3 eb-put 2 4 eb-put 1 5 eb-put 1 6 eb-put
     2 16 p2 62 18 p2 1 20 p4
     o_entry@ va add 24 p8
     64 32 p8 64 52 p2 56 54 p2 56 p2
 end
 
 def dump-elf
-    0 begin dup c_pos vget lt while dup getb emit 1 add repeat drop
+    0 begin dup c_pos vget lt while dup eb-get emit 1 add repeat drop
 end
 
 # --- Symbolic x86-64 mini-encoder (r14 = 64-bit DS pointer) -----------------
@@ -290,33 +291,13 @@ def x.key
     0x4883c408 4 eb push-rax                    # add rsp, 8
 end
 
-# --- VM cell access & JIT-invalidating putn ---------------------------------
-def vm-addr   0x483d 2 eb va e4 0x7304 2 eb 0x488d04c3 4 eb end
-def vm-get    -8 rax ld-ds vm-addr 0x488b00 3 eb -8 rax st-ds end
-def vm-put    16 ds- 8 rax ld-ds vm-addr 0x498b0e 3 eb 0x488908 3 eb end
-
-def jit-putn
-    16 ds-
-    8 rdx ld-ds                                 # mov rdx, [r14+8] (addr)
-    0x498b06 3 eb 0x83e00f 3 eb                 # mov rax, [r14]; and eax, 15
-    0x4881fa 3 eb sz_bc 2 shr e4                # cmp rdx, sz_bc>>2
-    0x7308 2 eb                                 # jae +8
-    0x41c70497 4 eb 0 e4                        # mov dword [r15+rdx*4], 0
-    0x4889d1 3 eb 0xf7d1 2 eb                   # mov rcx, rdx; not ecx
-    0x83e10f 3 eb 0xc1e102 3 eb                 # and ecx, 15; shl ecx, 2
-    0x48c1ea04 4 eb 0x488d3cd3 4 eb             # shr rdx, 4; lea rdi, [rbx+rdx*8]
-    0x41b8 2 eb 15 e4                           # mov r8d, 15
-    0x49d3e0 3 eb 0x49f7d0 3 eb 0x4c2107 3 eb   # shl r8, cl; not r8; and [rdi], r8
-    0x48d3e0 3 eb 0x480907 3 eb                 # shl rax, cl; or [rdi], rax
-end
-
 # --- Dictionary lookup & intrinsic hooks ------------------------------------
 def find-dict
     word hash tor
     begin dup while
-        dup 3 add @ 2 eq zeq if
-            dup 1 add @ fromr dup tor eq if
-                fromr drop 2 add @ exit
+        dup 48 add @ 2 eq zeq if
+            dup 16 add @ fromr dup tor eq if
+                fromr drop 32 add @ exit
             then
         then
         @
@@ -333,7 +314,7 @@ def add-hook
     c_nhk vget 1 add c_nhk vset
 end
 
-def hook  find-main word find 2 add @ add-hook end
+def hook  find-main word find 32 add @ add-hook end
 
 def find-hook
     tor
@@ -349,20 +330,16 @@ end
 
 def run-hook  swap drop exec end
 def _call-rax pop-rax x.drop 0xffd0 2 eb end
-def _jit-ctx  off_jctx 3 shr x.lit end
+def _jit-ctx  off_jctx 1 shl x.lit end
 
 # --- 16-op nibble-stream AOT/JIT translator ---------------------------------
-def get-nib
-    dup 4 shr @ swap 15 and 15 swap sub 4 mul shr 15 and
-end
-
 def dec-lit
-    c_ip vget get-nib 1 add
+    c_ip vget getn dup zeq if drop 16 then
     c_ip vget 1 add c_ip vset
     0 over
     begin dup while
         1 sub tor
-        4 shl c_ip vget get-nib or
+        4 shl c_ip vget getn or
         c_ip vget 1 add c_ip vset
         fromr
     repeat drop
@@ -389,7 +366,7 @@ def is-main-xt
     dup zeq if exit then
     tor main_lat
     begin dup while
-        dup 2 add @ rget eq if drop fromr drop -1 exit then
+        dup 32 add @ rget eq if drop fromr drop -1 exit then
         @
     repeat
     fromr drop
@@ -419,11 +396,11 @@ def emit-sys
 end
 
 def xlate-op
-    c_ip vget get-nib c_ip vget 1 add c_ip vset
+    c_ip vget getn c_ip vget 1 add c_ip vset
     dup 0 eq if drop x.ret 0 exit then
     dup 1 eq if
         drop dec-lit
-        c_ip vget get-nib
+        c_ip vget getn
         dup 3  eq if
             drop c_ip vget 1 add c_ip vset
             dup zeq if drop x.bye 0 exit then
@@ -433,7 +410,7 @@ def xlate-op
         dup 15 eq if drop c_ip vget 1 add c_ip vset emit-sys     exit then
         over zeq swap 1 eq and if
             c_ip vget tor c_ip vget 1 add c_ip vset dec-lit
-            c_ip vget get-nib 2 eq if
+            c_ip vget getn 2 eq if
                 fromr drop swap drop
                 c_ip vget 1 add c_ip vset
                 0xe9 e1 dup add-fix 0 e4 enqueue
@@ -457,8 +434,18 @@ def xlate-op
     dup 6  eq if drop x.swap   1 exit then
     dup 7  eq if drop x.tor    1 exit then
     dup 8  eq if drop x.fromr  1 exit then
-    dup 9  eq if drop vm-get   1 exit then
-    dup 10 eq if drop vm-put   1 exit then
+    dup 9 eq if
+        drop
+        c_ip vget getn dup zeq if drop 16 then
+        c_ip vget 1 add c_ip vset
+        0xb9 e1 e4 c_get vget rel-call 1 exit
+    then
+    dup 10 eq if
+        drop
+        c_ip vget getn dup zeq if drop 16 then
+        c_ip vget 1 add c_ip vset
+        0xb9 e1 e4 c_put vget rel-call 1 exit
+    then
     dup 11 eq if drop x.add    1 exit then
     dup 12 eq if drop x.nand   1 exit then
     dup 13 eq if drop x.shr    1 exit then
@@ -523,9 +510,67 @@ def emit-stubs
     # o_sys: dynamic sys dispatcher
     cur-va c_sys vset
     pop-rax
-    0x4883f801 4 eb 0x75 e1 c_pos vget 0 e1 x.key  x.ret c_pos vget over 1 add sub swap p1
-    0x4883f802 4 eb 0x75 e1 c_pos vget 0 e1 x.emit x.ret c_pos vget over 1 add sub swap p1
+    0x4883f801 4 eb 0x75 e1 c_pos vget 0 e1 x.key  x.ret c_pos vget over 1 add sub swap eb-put
+    0x4883f802 4 eb 0x75 e1 c_pos vget 0 e1 x.emit x.ret c_pos vget over 1 add sub swap eb-put
     0x0f0b 2 eb
+
+    # o_get: ( ecx=width, [r14-8]=addr -- [r14-8]=val )
+    cur-va c_get vset
+    -8 rax ld-ds
+    0x483d 2 eb va e4
+    0x72 e1 c_pos vget 0 e1
+    0x488b00 3 eb -8 rax st-ds x.ret
+    c_pos vget over 1 add sub swap eb-put
+    0x83f910 3 eb 0x75 e1 c_pos vget 0 e1
+    0xa80f 2 eb   0x75 e1 c_pos vget 0 e1
+    0x48c1e804 4 eb 0x488b04c3 4 eb -8 rax st-ds x.ret
+    c_pos vget over 1 add sub swap eb-put
+    c_pos vget over 1 add sub swap eb-put
+    0x4889c7 3 eb 0x31c0 2 eb 0x4189c8 3 eb
+    c_pos vget
+    0x4889fa 3 eb 0x48c1ea04 4 eb 0x488b14d3 4 eb
+    0x89f9 2 eb 0xf7d1 2 eb 0x83e10f 3 eb 0xc1e102 3 eb
+    0x48d3ea 3 eb 0x83e20f 3 eb 0x48c1e004 4 eb 0x4809d0 3 eb
+    0x48ffc7 3 eb 0x41ffc8 3 eb
+    0x75 e1 c_pos vget 1 add sub e1
+    -8 rax st-ds x.ret
+
+    # o_put: ( ecx=width, [r14-8]=addr, [r14-16]=val -- )
+    cur-va c_put vset
+    16 ds-
+    8 rax ld-ds
+    0 6 0x8b ds-rm
+    0x483d 2 eb va e4
+    0x72 e1 c_pos vget 0 e1
+    0x488930 3 eb x.ret
+    c_pos vget over 1 add sub swap eb-put
+    0x83f910 3 eb 0x75 e1 c_pos vget 0 e1
+    0xa80f 2 eb   0x75 e1 c_pos vget 0 e1
+    c_jit vget if
+        0x483d 2 eb 0x200000 e4
+        0x73 e1 c_pos vget 0 e1
+        0x498d3c87 4 eb 0x31d2 2 eb 0xb9 e1 8 e4
+        0x488917 3 eb 0x4883c708 4 eb 0xffc9 2 eb 0x75f5 2 eb
+        c_pos vget over 1 add sub swap eb-put
+    then
+    0x48c1e804 4 eb 0x488934c3 4 eb x.ret
+    c_pos vget over 1 add sub swap eb-put
+    c_pos vget over 1 add sub swap eb-put
+    0x4889c7 3 eb 0x4189c8 3 eb
+    c_pos vget
+    c_jit vget if
+        0x4881ff 3 eb 0x200000 e4
+        0x7308 2 eb
+        0x41c704bf 4 eb 0 e4
+    then
+    0x418d48ff 4 eb 0xc1e102 3 eb 0x4889f0 3 eb 0x48d3e8 3 eb 0x83e00f 3 eb
+    0x89f9 2 eb 0xf7d1 2 eb 0x83e10f 3 eb 0xc1e102 3 eb
+    0x4889fa 3 eb 0x48c1ea04 4 eb 0x4c8d0cd3 4 eb
+    0x41ba 2 eb 15 e4 0x49d3e2 3 eb 0x49f7d2 3 eb 0x4d2111 3 eb
+    0x48d3e0 3 eb 0x490901 3 eb
+    0x48ffc7 3 eb 0x41ffc8 3 eb
+    0x75 e1 c_pos vget 1 add sub e1
+    x.ret
 end
 
 def init-aot
@@ -533,7 +578,7 @@ def init-aot
         0 c_pos vset  aot_buf@ c_buf vset  va c_va vset  aot_bc@ c_bc vset
         0 begin dup 120 lt while 0 e1 1 add repeat drop
     then
-    0 begin dup 65536 lt while 0 over aot_bc@ add ! 1 add repeat drop
+    0 begin dup 65536 lt while 0 over 4 shl aot_bc@ add ! 1 add repeat drop
     0 c_nfix vset  0 c_wh vset  0 c_wt vset
 
     # _start: rbx=MEM_VA, r14=DS_VA, r15=BC_MAP_VA
@@ -567,7 +612,7 @@ def finish-elf  # ( memsz_extra -- )
     c_pos vget o_exp!
     main_lat
     begin dup while
-        dup 2 add @ dup if
+        dup 32 add @ dup if
             dup bc-get dup if
                 swap e4 e4
             else drop drop then
@@ -582,7 +627,7 @@ def finish-elf  # ( memsz_extra -- )
     0 begin dup main_cells lt while
         dup 2 eq if main_here
         else dup 4 eq if main_lat
-        else dup @
+        else dup 4 shl @
         then then
         e8 1 add
     repeat drop
@@ -623,8 +668,6 @@ end
 def compile-repl
     0 has_dyn!  1 c_jit vset
     c_nhk vget tor
-    'putn     'jit-putn add-hook
-    c_nhk vget tor
     'ctx      '_jit-ctx  add-hook
     'run-hook '_call-rax add-hook
 
@@ -632,7 +675,7 @@ def compile-repl
     'jit-compile enqueue
     main_lat
     begin dup while
-        dup 2 add @ dup if enqueue else drop then
+        dup 32 add @ dup if enqueue else drop then
         @
     repeat drop
     0 begin dup rget lt while
@@ -645,17 +688,17 @@ def compile-repl
     align8
     c_pos vget o_jit!
     o_jit@ p_jit@ 4 add sub p_jit@ p4
-    0 e8 off_jcode 3 shr e8 0 e8 off_bc 3 shr e8
+    0 e8 off_jcode 1 shl e8 0 e8 off_bc 1 shl e8
     0 e8 0 e8 0 e8 0 e8
     rget e8
-    c_exec vget e8 c_exr vget e8 c_sys vget e8 1 e8 0 e8 0 e8 0 e8
+    c_exec vget e8 c_exr vget e8 c_sys vget e8 1 e8 c_get vget e8 c_put vget e8 0 e8
     0 begin dup rget lt while
         dup 2 mul c_hooks add
         dup vget e8
         1 add vget bc-get e8
         1 add
     repeat drop
-    16 fromr 2 mul add p_jitsz@ p4
+    16 rget 2 mul add p_jitsz@ p4
 
     off_jend finish-elf
     fromr c_nhk vset
@@ -663,9 +706,9 @@ def compile-repl
 end
 
 # --- Allocate AOT buffers after code (keeps XTs within 64K-cell bc_map) ---
-16384 allot aot_buf!
-10384 allot aot_ctx!
-65536 allot aot_bc!
+262144  allot aot_buf!
+166144  allot aot_ctx!
+1048576 allot aot_bc!
 
 0 c_nhk vset
 'not    'x.not    add-hook

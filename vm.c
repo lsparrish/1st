@@ -8,8 +8,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#define HEAP  131072
-#define STACK 1024
+#define HEAP      131072
+#define HEAP_NIBS ((ucell)HEAP * 16)
+#define STACK     1024
 
 typedef int64_t  cell;
 typedef uint64_t ucell;
@@ -17,16 +18,18 @@ typedef struct { cell ds[STACK]; ucell rs[STACK]; int sp, rp, err; } VM;
 
 static ucell mem[HEAP];
 
-#define TOS      (v->ds[v->sp - 1])
-#define NOS      (v->ds[v->sp - 2])
-#define FAIL(m)  do { v->err = 1; fprintf(stderr, "vm: %s\n", m); return; } while (0)
-#define NEED(n)  do { if (v->sp < (n)) FAIL("ds underflow"); } while (0)
-#define PUSH(x)  do { cell _x = (x); if (v->sp >= STACK) FAIL("ds overflow"); v->ds[v->sp++] = _x; } while (0)
-#define POP(d)   do { NEED(1); (d) = v->ds[--v->sp]; } while (0)
-#define RPUSH(x) do { if (v->rp >= STACK) FAIL("rs overflow"); v->rs[v->rp++] = (ucell)(x); } while (0)
-#define RPOP(d)  do { if (v->rp <= 0) FAIL("rs underflow"); (d) = v->rs[--v->rp]; } while (0)
-#define NIB(d)   do { if ((ip >> 4) >= HEAP) FAIL("ip OOB"); (d) = (mem[ip >> 4] >> ((15 - (ip & 15)) * 4)) & 15; ip++; } while (0)
-#define BINOP(e) do { POP(b); NEED(1); TOS = (cell)(e); } while (0)
+#define TOS       (v->ds[v->sp - 1])
+#define NOS       (v->ds[v->sp - 2])
+#define FAIL(m)   do { v->err = 1; fprintf(stderr, "vm: %s\n", m); return; } while (0)
+#define NEED(n)   do { if (v->sp < (n)) FAIL("ds underflow"); } while (0)
+#define PUSH(x)   do { cell _x = (x); if (v->sp >= STACK) FAIL("ds overflow"); v->ds[v->sp++] = _x; } while (0)
+#define POP(d)    do { NEED(1); (d) = v->ds[--v->sp]; } while (0)
+#define RPUSH(x)  do { if (v->rp >= STACK) FAIL("rs overflow"); v->rs[v->rp++] = (ucell)(x); } while (0)
+#define RPOP(d)   do { if (v->rp <= 0) FAIL("rs underflow"); (d) = v->rs[--v->rp]; } while (0)
+#define NIB_AT(p) ((mem[(p) >> 4] >> ((15 - ((p) & 15)) * 4)) & 15)
+#define NIB(d)    do { if (ip >= HEAP_NIBS) FAIL("ip OOB"); (d) = NIB_AT(ip); ip++; } while (0)
+#define NWIDTH(n) do { NIB(n); if (!(n)) (n) = 16; } while (0)
+#define BINOP(e)  do { POP(b); NEED(1); TOS = (cell)(e); } while (0)
 
 static void run_vm(VM *v, ucell entry, FILE *in) {
     ucell ip = entry;
@@ -40,21 +43,41 @@ static void run_vm(VM *v, ucell entry, FILE *in) {
         case 0x0: /* exit  */ RPOP(ip); break;
         case 0x1: { /* lit */
             ucell n, d, x = 0;
-            NIB(n); n++;
+            NWIDTH(n);
             for (ucell i = 0; i < n; i++) { NIB(d); x = (x << 4) | d; }
             ucell s = 1ULL << (n * 4 - 1);
             PUSH((cell)((x ^ s) - s));
             break;
         }
-        case 0x2: /* zbr   */ POP(b); POP(a); if (!a) { if ((ucell)b >= (ucell)HEAP * 16) FAIL("ip OOB"); ip = (ucell)b; } break;
-        case 0x3: /* exec  */ POP(a); t = (ucell)a; if (!t) { ip = 0; break; } if (t >= (ucell)HEAP * 16) FAIL("exec OOB"); RPUSH(ip); ip = t; break;
+        case 0x2: /* zbr   */ POP(b); POP(a); if (!a) { if ((ucell)b >= HEAP_NIBS) FAIL("ip OOB"); ip = (ucell)b; } break;
+        case 0x3: /* exec  */ POP(a); t = (ucell)a; if (!t) { ip = 0; break; } if (t >= HEAP_NIBS) FAIL("exec OOB"); RPUSH(ip); ip = t; break;
         case 0x4: /* dup   */ NEED(1); PUSH(TOS); break;
         case 0x5: /* drop  */ NEED(1); v->sp--; break;
         case 0x6: /* swap  */ NEED(2); a = TOS; TOS = NOS; NOS = a; break;
         case 0x7: /* tor   */ POP(a); RPUSH(a); break;
         case 0x8: /* fromr */ RPOP(t); PUSH((cell)t); break;
-        case 0x9: /* get   */ NEED(1); t = (ucell)TOS; if (t >= HEAP) FAIL("get OOB"); TOS = (cell)mem[t]; break;
-        case 0xa: /* put   */ POP(a); POP(b); t = (ucell)a; if (t >= HEAP) FAIL("put OOB"); mem[t] = (ucell)b; break;
+        case 0x9: { /* get */
+            ucell n, x = 0;
+            NWIDTH(n); NEED(1); t = (ucell)TOS;
+            if (t > HEAP_NIBS || n > HEAP_NIBS - t) FAIL("get OOB");
+            if (n == 16 && !(t & 15)) x = mem[t >> 4];
+            else for (ucell i = 0; i < n; i++) x = (x << 4) | NIB_AT(t + i);
+            TOS = (cell)x;
+            break;
+        }
+        case 0xa: { /* put */
+            ucell n;
+            NWIDTH(n); POP(a); POP(b); t = (ucell)a;
+            if (t > HEAP_NIBS || n > HEAP_NIBS - t) FAIL("put OOB");
+            if (n == 16 && !(t & 15)) mem[t >> 4] = (ucell)b;
+            else for (ucell i = 0; i < n; i++) {
+                ucell p = t + i;
+                ucell sh = (15 - (p & 15)) * 4;
+                ucell nib = ((ucell)b >> ((n - 1 - i) * 4)) & 15;
+                mem[p >> 4] = (mem[p >> 4] & ~(15ULL << sh)) | (nib << sh);
+            }
+            break;
+        }
         case 0xb: /* add   */ BINOP((ucell)TOS + (ucell)b); break;
         case 0xc: /* nand  */ BINOP(~((ucell)TOS & (ucell)b)); break;
         case 0xd: /* shr   */ BINOP((ucell)TOS >> (b & 63)); break;

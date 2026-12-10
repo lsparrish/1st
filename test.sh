@@ -46,19 +46,36 @@ var pa var pb pa pb! 42 pb@! pb@@ print
 'dup@ 'dup get eq print
 var pv 'inc pv! 41 pv@ exec print
 6 7 mul print -6 7 mul print 23 5 divmod print print 1 32 shl 31 shr print 12 10 xor print
+32 allot const nb nb 15 and print 0 nb ! 0 nb 16 add !
+0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
+0xAB nb 3 add putb nb 3 add getb print
+0xC nb 7 add putn nb 7 add getn print
+0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch6 nb 13 add getn print nb 18 add getn print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
+    exit 1
+fi
+vm_nib=$(./vm repl.rom <<'EOF'
+32 allot const nb nb 15 and print 0 nb ! 0 nb 16 add !
+0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
+0xAB nb 3 add putb nb 3 add getb print
+0xC nb 7 add putn nb 7 add getn print
+0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch6 nb 13 add getn print nb 18 add getn print
+EOF
+)
+if [ "$vm_nib" != "0 -1 171 12 1 6 " ]; then
+    echo "FAIL: vm_nib expected [0 -1 171 12 1 6 ], got [$vm_nib]" >&2
     exit 1
 fi
 
 echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th)..."
 {
     cat <<'EOF'
-4000 const slot
+64000 const slot
 def inc 1 add end
 def apply exec end
 def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end
@@ -68,7 +85,7 @@ def main
     -42 print
     -9223372036854775808 print
     -123 slot ! slot @ print
-    65 4004 ! 4004 @ emit 32 emit
+    65 64016 ! 64016 @ emit 32 emit
     1 32 shl 31 shr print
     41 'inc apply print
     sys_getpid 0 gt print

@@ -8,12 +8,12 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 1. VM Opcodes ([vm.c](vm.c))
 
-16 core operations encoded as 4-bit nibbles (`0x0`–`0xf`). Single-op words (`<op> exit`, `op > 2`) are automatically inlined as 1 nibble by `compex`.
+16 core operations encoded as 4-bit nibbles (`0x0`–`0xf`) over a unified nibble-addressed memory space (`0..2097151`). Variable-width ops (`lit`, `get`, `put`) read a 4-bit inline width nibble `w` where `0 -> 16`. `compex` automatically inlines `<op> exit` (`op > 2`) as 1 nibble and `<get|put> <w> exit` as 2 nibbles.
 
 | Op | Word | Stack Effect | Description |
 |---|---|---|---|
 | `0x0` | `exit` | `( -- )` `R:( ret -- )` | Pop return stack into `ip` |
-| `0x1` | *(lit)* | `( -- x )` | Push `(next_nib + 1)` nibbles, sign-extended to 64 bits |
+| `0x1` | *(lit)* | `( -- x )` | Push `w = next_nib` (`0 -> 16`) nibbles MSB-first, sign-extended to 64 bits |
 | `0x2` | *(zbranch)* | `( cond target -- )` | Set `ip = target` if `cond == 0` |
 | `0x3` | `exec` | `( xt -- )` `R:( -- ret )` | Call nibble address `xt` (`0` halts VM) |
 | `0x4` | `dup` | `( a -- a a )` | Duplicate TOS |
@@ -21,8 +21,8 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 | `0x6` | `swap` | `( a b -- b a )` | Exchange top two cells |
 | `0x7` | `tor` | `( a -- )` `R:( -- a )` | Move TOS to return stack |
 | `0x8` | `fromr` | `( -- a )` `R:( a -- )` | Move return stack top to data stack |
-| `0x9` | `get` | `( cell -- val )` | Load `mem[cell]` |
-| `0xa` | `put` | `( val cell -- )` | Store `mem[cell] = val` |
+| `0x9` | `get` | `( addr -- val )` | Load `w = next_nib` (`0 -> 16`) nibbles MSB-first from nibble `addr`, zero-extended |
+| `0xa` | `put` | `( val addr -- )` | Store low `4*w` bits of `val` MSB-first into `w = next_nib` (`0 -> 16`) nibbles at `addr` |
 | `0xb` | `add` | `( a b -- a+b )` | 64-bit two's-complement addition |
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
@@ -33,16 +33,16 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 2. System & Header Slots ([1st.4th](1st.4th))
 
-Constants returning fixed cell addresses in `mem[1..6]`:
+Constants returning fixed nibble addresses in `mem[1..6]`:
 
-| Word | Stack Effect | Cell | Description |
+| Word | Stack Effect | Addr | Description |
 |---|---|---|---|
-| `entry` | `( -- 1 )` | `1` | Initial entrypoint nibble address (`128`) |
-| `here` | `( -- 2 )` | `2` | Next free nibble address |
-| `state` | `( -- 3 )` | `3` | Compiler state (`0` = interpret, `1` = compile) |
-| `latest` | `( -- 4 )` | `4` | Cell address of newest dictionary entry |
-| `lastc` | `( -- 5 )` | `5` | Last character code read by `word` |
-| `evalv` | `( -- 6 )` | `6` | XT of active token evaluator (`eval2`) |
+| `entry` | `( -- 16 )` | `16` | Initial entrypoint nibble address (`128`) |
+| `here` | `( -- 32 )` | `32` | Next free nibble address |
+| `state` | `( -- 48 )` | `48` | Compiler state (`0` = interpret, `1` = compile) |
+| `latest` | `( -- 64 )` | `64` | Nibble address of newest dictionary entry |
+| `lastc` | `( -- 80 )` | `80` | Last character code read by `word` |
+| `evalv` | `( -- 96 )` | `96` | XT of active token evaluator (`eval2`) |
 
 ---
 
@@ -83,17 +83,18 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `get` | `( cell -- val )` | Load 64-bit cell `mem[cell]` |
-| `put` | `( val cell -- )` | Store 64-bit cell `mem[cell] = val` |
-| `getn` | `( nib -- n )` | Read 4-bit nibble at nibble address `nib` |
-| `putn` | `( n nib -- )` | Write 4-bit nibble at nibble address `nib` |
+| `get` | `( addr -- val )` | Load 64-bit cell (`9 0`) at nibble address `addr` |
+| `put` | `( val addr -- )` | Store 64-bit cell (`a 0`) at nibble address `addr` |
+| `getn` | `( nib -- n )` | Read 4-bit nibble (`9 1`) at nibble address `nib` |
+| `putn` | `( n nib -- )` | Write 4-bit nibble (`a 1`) at nibble address `nib` |
+| `getb` | `( addr -- b )` | Read 8-bit byte (`9 2`) at nibble address `addr` |
+| `putb` | `( b addr -- )` | Write 8-bit byte (`a 2`) at nibble address `addr` |
 | `emitn` | `( n -- )` | Emit nibble `n` at `here`, incrementing `here` by `1` |
 | `align` | `( -- )` | Round `here` up to next 16-nibble cell boundary |
-| `emitc` | `( x -- )` | Align `here`, store 64-bit cell `x`, advance `here` by `16` |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
-| `patch6` | `( target addr -- )` | Patch a 6-nibble (`24`-bit) literal slot at `addr` with `target` |
-| `allot` | `( ncells -- cell_addr )` | Align `here` and reserve `ncells` 64-bit cells |
-| `var` | `( -- )` (`<name>`) | Allocate 1 cell and define a word pushing its cell address |
+| `patch6` | `( target addr -- )` | Patch a 6-nibble (`24`-bit) literal slot (`a 6`) at `addr` with `target` |
+| `allot` | `( nnib -- addr )` | Align `here` and reserve `nnib` nibbles |
+| `var` | `( -- )` (`<name>`) | Allocate 16 nibbles (1 cell) and define a word pushing its nibble address |
 | `const` | `( val -- )` (`<name>`) | Define a word pushing constant `val` |
 
 ---
@@ -151,24 +152,22 @@ All control-flow words are immediate.
 
 ## 8. Compiler, Dictionary, Markers & REPL
 
-Dictionary entries occupy 4 cells: `[link, hash, xt, flags]` (`flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
+Dictionary entries occupy 4 cells (64 nibbles: `+0` link, `+16` hash, `+32` xt, `+48` flags; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `word` | `( -- addr len )` | Read next whitespace-delimited token into `pad` (`len == 0` on EOF) |
+| `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed bytes at `pad` (`2048000`, `len == 0` on EOF) |
 | `hash` | `( addr len -- h )` | Case-insensitive DJB2 hash (`seed = 5381`) |
-| `mkentry` | `( xt link flags hash -- )` | Emit 4-cell dictionary entry and update `latest` |
-| `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register entry via `mkentry` |
-| `findin` | `( hash dict -- entry \| 0 )` | Search dictionary chain starting at `dict`, skipping `flags == 2` |
+| `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register 4-cell dictionary entry |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
-| `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-nibble op or emit call |
+| `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-nibble op, 2-nibble `get`/`put`, or emit call |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `digit` | `( c -- d \| -1 )` | Convert ASCII digit `'0'..'9'`, `'a'..'f'`, `'A'..'F'` |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
-| `@` | `( cell -- val )` | Suffix alias for `get` (`flags = 3`) |
-| `!` | `( val cell -- )` | Suffix alias for `put` (`flags = 3`) |
+| `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
+| `!` | `( val addr -- )` | Suffix alias for `put` (`flags = 3`) |
 | `eval1` | `( addr len -- ok )` | Recursive token evaluator for `find`, `suffix`, `'word`, and `number` |
 | `eval2` | `( addr len -- )` | Stage 3 token evaluator stored in `evalv` (handles `'c` then calls `eval1`) |
 | `repl` | `( -- )` | Main read-eval loop |
@@ -204,13 +203,12 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 | `got-va` | `( idx -- va )` | Return virtual address of GOT entry `idx` |
 | `ccall` | `( arg... got_va nargs -- ret )` | Emitter: call SysV x86-64 C function via `got_va` with `nargs` stack arguments |
 | `jit-compile` | `( xt -- native_va )` | Runtime JIT entry called by native stubs when `[r15 + xt*4] == 0` |
-| `jit-putn` | `( nib addr -- )` | Native `putn` implementation that also zeros `BC_MAP[addr]` on write |
 
 ---
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (501 nibbles, `origin = 128`). Stage 2's 16 bootstrap symbols resolve via a 16-cell MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the 64-bit `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-nibble prefix table (`c & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (451 nibbles, `origin = 128`). Stage 2's 16 bootstrap symbols resolve via a 16-cell MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the 64-bit `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-nibble prefix table (`c & 7`):
 
 | Token Form | Action |
 |---|---|
