@@ -217,10 +217,9 @@ def zeq   dup 0 lt swap 0 swap lt or not end
 def gt    swap lt end
 def ge    lt not end
 def le    gt not end
-def bye   0 sys end
+def bye   0 exec end
 def key   1 sys end
 def emit  2 sys end
-def depth 3 sys end
 
 def const word hash align 2 get 64 add 4 get 0 mkentry emitlit 0 emitn end
 
@@ -425,6 +424,3 @@ def print
     begin fromr dup while emit repeat drop
     32 emit
 end
-
-def pstack1 dup zeq if drop exit then 1 sub swap tor recurse fromr dup print end
-def stack   '< emit depth dup print '> emit 32 emit pstack1 10 emit end

@@ -76,7 +76,6 @@ def main
     1 32 shl 31 shr print
     41 'inc apply print
     sys_getpid 0 gt print
-    depth print
     key emit
     10 emit
 end
@@ -85,7 +84,7 @@ EOF
 } | ./repl > fib_native
 chmod +x fib_native
 aot_out=$(printf 'Z' | ./fib_native)
-aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 -1 0 Z"
+aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 -1 Z"
 if [ "$aot_out" != "$aot_exp" ]; then
     echo "FAIL: fib_native expected [$aot_exp], got [$aot_out]" >&2
     exit 1
@@ -120,7 +119,30 @@ if [ "$ffi_out" != "77 -1 " ]; then
 fi
 rm -f ffi_native
 
-echo "[6/6] Verifying fault exit codes and CLI guards..."
+echo "[6/6] Verifying bye (0 exec), fault exit codes, and CLI guards..."
+vm_bye=$(printf '1 print bye 2 print\n' | ./vm repl.rom)
+if [ "$vm_bye" != "1 " ]; then
+    echo "FAIL: vm bye expected [1 ], got [$vm_bye]" >&2
+    exit 1
+fi
+jit_bye=$(printf 'def q 0 exec end 7 print q 8 print\n' | ./repl)
+if [ "$jit_bye" != "7 " ]; then
+    echo "FAIL: repl 0 exec expected [7 ], got [$jit_bye]" >&2
+    exit 1
+fi
+jit_bye2=$(printf '3 print bye 4 print\n' | ./repl)
+if [ "$jit_bye2" != "3 " ]; then
+    echo "FAIL: repl bye expected [3 ], got [$jit_bye2]" >&2
+    exit 1
+fi
+if printf '0 sys\n' | ./vm repl.rom 2>/dev/null; then
+    echo "FAIL: 0 sys should exit non-zero" >&2
+    exit 1
+fi
+if printf '3 sys\n' | ./vm repl.rom 2>/dev/null; then
+    echo "FAIL: 3 sys should exit non-zero" >&2
+    exit 1
+fi
 rm -f bad.rom
 if printf 'drop\n' | ./vm repl.rom -o bad.rom 2>/dev/null; then
     echo "FAIL: ds underflow should exit non-zero" >&2

@@ -27,7 +27,7 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
 | `0xe` | `lt` | `( a b -- flag )` | Signed `a < b` (`-1` if true, `0` otherwise) |
-| `0xf` | `sys` | `( ... nr -- ... )` | System call: `0`=halt, `1`=getchar, `2`=putchar, `3`=depth |
+| `0xf` | `sys` | `( ... nr -- ... )` | System call: `1`=getchar, `2`=putchar (any other `nr` faults) |
 
 ---
 
@@ -79,7 +79,6 @@ Handled by `eval2` and `number` in Stage 3:
 | `tor` | `( a -- )` `R:( -- a )` | Push TOS to return stack |
 | `fromr` | `( -- a )` `R:( a -- )` | Pop return stack to data stack |
 | `rget` | `( -- a )` `R:( a -- a )` | Copy top of return stack without popping |
-| `depth` | `( -- n )` | Current data stack depth before `depth` pushed |
 
 ---
 
@@ -183,10 +182,9 @@ Dictionary entries occupy 4 cells: `[link, hash, xt, flags]` (`flags`: `0`=norma
 | Word | Stack Effect | Description |
 |---|---|---|
 | `key` | `( -- c )` | Read byte from stdin (`-1` on EOF) |
-| `emit` | `( c -- )` | Write low byte of `c` to stdout and flush |
+| `emit` | `( c -- )` | Write low byte of `c` to stdout |
 | `print` | `( n -- )` | Print signed 64-bit integer followed by a space |
-| `stack` | `( -- )` | Non-destructively print `<depth > elem0 elem1 ...` |
-| `bye` | `( -- )` | Halt VM (`0 sys`) |
+| `bye` | `( -- )` | Halt VM (`0 exec`) |
 
 ---
 

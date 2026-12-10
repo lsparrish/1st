@@ -4,7 +4,7 @@ A self-hosting, 64-bit nibble-stream Forth and x86-64 ELF64 compiler/JIT in four
 
 ## Overview
 
-`1st` bootstraps from a 204-line ISO C11 VM ([vm.c](vm.c)) through a three-stage Forth tower ([1st.4th](1st.4th)), regenerates its own Stage 1 hex seed ([stage1.4th](stage1.4th)), and compiles itself into a standalone, self-compiling x86-64 Linux ELF64 JIT binary ([elf64.4th](elf64.4th)).
+`1st` bootstraps from a small (<200-line) ISO C11 VM ([vm.c](vm.c)) through a three-stage Forth tower ([1st.4th](1st.4th)), regenerates its own Stage 1 hex seed ([stage1.4th](stage1.4th)), and compiles itself into a standalone, self-compiling x86-64 Linux ELF64 JIT binary ([elf64.4th](elf64.4th)).
 
 | File | Role |
 |---|---|
@@ -28,7 +28,7 @@ Or build and run manually:
 # 1. Build the C VM
 cc -O2 -Wall -Wextra -Wpedantic -Werror -std=c11 vm.c -o vm
 
-# 2. Bootstrap the binary ROM from 1st.4th
+# 2. Bootstrap the portable big-endian ROM from 1st.4th
 ./vm -o repl.rom < 1st.4th
 
 # 3. Compile the standalone native x86-64 JIT REPL
@@ -68,11 +68,13 @@ Instructions are 4-bit nibbles packed big-endian (MSN first) into 64-bit cells (
 | `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
 | `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
 | `0xe` | `lt` | `( a b -- a<b )` | Signed less-than (`-1` true, `0` false) |
-| `0xf` | `sys` | `( ... nr -- ... )` | `0`=halt, `1`=getchar, `2`=putchar, `3`=stack depth |
+| `0xf` | `sys` | `( ... nr -- ... )` | `1`=getchar, `2`=putchar (any other `nr` faults) |
 
 ### Memory Header (`mem[0..7]`) & ROM Format
 
-- `mem[0]`: Magic `0x485452463634564d` (used by `load_stream` to auto-detect binary `.rom` vs. hex text)
+`.rom` snapshots are serialized as portable big-endian 64-bit cells, matching MSB-first nibble order on disk.
+
+- `mem[0]`: Reserved (`0`, used by `load_stream` to auto-detect binary `.rom` vs. hex text)
 - `mem[1]` (`entry`): Entrypoint nibble address (`128`, i.e. cell `8`)
 - `mem[2]` (`here`): Next free nibble address
 - `mem[3]` (`state`): `0` = interpret, `1` = compile
@@ -121,7 +123,6 @@ Examples:
 
 ### Register Convention
 - `r14`: 64-bit data stack pointer (`[r14-8]` is TOS, grows upward)
-- `r12`: 64-bit data stack base (used by `depth`)
 - `rbx`: VM `mem` base (`mem[0..131071]`)
 - `r15`: `BC_MAP` base (32-bit native VA per nibble address; `jit-putn` zeros entries on self-modifying writes)
 - `rsp`: Native return stack (16-byte aligned across SysV C FFI calls)

@@ -8,7 +8,6 @@
 #
 # Register convention in compiled ELF64:
 #   r14 = 64-bit data stack pointer ([r14-8] = TOS, grows upward)
-#   r12 = 64-bit data stack base (for depth)
 #   rbx = VM mem[0..131071] base (8-byte cells)
 #   r15 = BC_MAP base (32-bit native VA per nibble addr)
 #   rsp = native return stack (16-byte aligned across ccall invocations)
@@ -50,7 +49,7 @@
 .var o_interp  .var sz_interp .var o_strtab  .var sz_strtab .var o_symtab  .var o_hash
 .var o_rela    .var o_dyn     .var o_got     .var o_entry   .var o_mem
 .var n_lib     .var n_imp     .var has_dyn   .var main_here .var main_cells
-.var main_lat  .var p_rbx     .var p_r12     .var p_r15     .var p_exp
+.var main_lat  .var p_rbx     .var p_r15     .var p_exp
 .var p_jit     .var p_jitsz   .var o_bye     .var o_exp     .var o_jit
 
 16 .allot .const lib_str
@@ -236,7 +235,7 @@
 
 # --- Linux syscalls & SysV C FFI --------------------------------------------
 .def syscall   0xb8 .e1 .e4 0x0f05 2 .eb .end
-.def bye       .pop-rdi 231 .syscall .end
+.def bye       0x31ffb8 3 .eb 231 .e4 0x0f05 2 .eb .end
 
 .def scall     # ( nr nargs -- )
     dup 5 gt if .pop-r9  then
@@ -285,11 +284,6 @@
     0x4883f801 4 .eb 0x0fb60424 4 .eb           # cmp rax, 1; movzx eax, byte [rsp]
     0x48c7c2 3 .eb -1 .e4 0x480f45c2 4 .eb      # mov rdx, -1; cmovne rax, rdx
     0x4883c408 4 .eb .push-rax                  # add rsp, 8
-.end
-
-.def depth
-    0x4c89f0 3 .eb 0x4c29e0 3 .eb 0x48c1e803 4 .eb
-    .push-rax
 .end
 
 # --- VM cell access & JIT-invalidating putn ---------------------------------
@@ -352,7 +346,6 @@
 
 .def run-hook  swap drop exec .end
 .def _call-rax .pop-rax .drop 0xffd0 2 .eb .end
-.def _bye      0 .lit .bye .end
 .def _jit-ctx  .off_jctx 3 shr .lit .end
 
 # --- 16-op nibble-stream AOT/JIT translator ---------------------------------
@@ -417,10 +410,8 @@
 .end
 
 .def emit-sys
-    dup 0 eq if drop 0 .lit .bye 0 exit then
     dup 1 eq if drop .key       1 exit then
     dup 2 eq if drop .emit      1 exit then
-    dup 3 eq if drop .depth     1 exit then
     drop 0x0f0b 2 .eb 0
 .end
 
@@ -430,7 +421,11 @@
     dup 1 eq if
         drop .dec-lit
         .c_ip .vget .get-nib
-        dup 3  eq if drop .c_ip .vget 1 add .c_ip .vset .xlate-call 1 exit then
+        dup 3  eq if
+            drop .c_ip .vget 1 add .c_ip .vset
+            dup zeq if drop .bye 0 exit then
+            .xlate-call 1 exit
+        then
         dup 2  eq if drop .c_ip .vget 1 add .c_ip .vset .emit-jcc0  1 exit then
         dup 15 eq if drop .c_ip .vget 1 add .c_ip .vset .emit-sys     exit then
         over zeq swap 1 eq and if
@@ -525,10 +520,8 @@
     # o_sys: dynamic sys dispatcher
     .cur-va .c_sys .vset
     .pop-rax
-    0x4885c0 3 .eb 0x0f84 2 .eb .o_bye@ .rel32
     0x4883f801 4 .eb 0x75 .e1 .c_pos .vget 0 .e1 .key   .ret .c_pos .vget over 1 add sub swap .p1
     0x4883f802 4 .eb 0x75 .e1 .c_pos .vget 0 .e1 .emit  .ret .c_pos .vget over 1 add sub swap .p1
-    0x4883f803 4 .eb 0x75 .e1 .c_pos .vget 0 .e1 .depth .ret .c_pos .vget over 1 add sub swap .p1
     0x0f0b 2 .eb
 .end
 
@@ -543,11 +536,10 @@
     0 begin dup 65536 lt while 0 over .aot_bc@ add ! 1 add repeat drop
     0 .c_nfix .vset  0 .c_wh .vset  0 .c_wt .vset
 
-    # _start: rbx=MEM_VA, r12=r14=DS_VA, r15=BC_MAP_VA
+    # _start: rbx=MEM_VA, r14=DS_VA, r15=BC_MAP_VA
     .c_pos .vget .o_entry!
     0x48bb 2 .eb .c_pos .vget .p_rbx! 0 .e8
-    0x49bc 2 .eb .c_pos .vget .p_r12! 0 .e8
-    0x4d89e6 3 .eb
+    0x4c8db3 3 .eb .off_ds .e4                  # lea r14, [rbx + off_ds]
     0x49bf 2 .eb .c_pos .vget .p_r15! 0 .e8
 
     # Unpack exports into [r15 + xt*4]
@@ -565,7 +557,7 @@
 
     0xe8 .e1 dup .add-fix 0 .e4 .enqueue
     .cur-va .o_bye!
-    0x31ffb8 3 .eb 231 .e4 0x0f05 2 .eb         # xor edi, edi; mov eax, 231; syscall
+    .bye
     .emit-stubs
 .end
 
@@ -600,7 +592,6 @@
 
     .o_mem@ .va add
     dup .p_rbx@ .p8
-    dup .off_ds add .p_r12@ .p8
     dup .off_bc add .p_r15@ .p8
     .c_jit .vget if
         dup .off_jcode add .o_jit@ 16 add .p8
@@ -693,7 +684,5 @@
 'shl    '.shl    .add-hook
 'mul    '.mul    .add-hook
 'divmod '.divmod .add-hook
-'bye    '._bye   .add-hook
 'key    '.key    .add-hook
 'emit   '.emit   .add-hook
-'depth  '.depth  .add-hook
