@@ -161,7 +161,7 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | Word | Stack Effect | Description |
 |---|---|---|
 | `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed `u8`s at `here + 256` (`len == 0` on EOF) |
-| `hash` | `( addr len -- h )` | Case-insensitive 64-bit hash (`h = h * 33 + c`, `seed = 1`) |
+| `hash` | `( addr len -- h )` | Case-insensitive 64-bit hash (`h = h * 127 + c`, `seed = 1`) |
 | `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register 4-`u64` dictionary entry |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
 | `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
