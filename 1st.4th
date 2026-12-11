@@ -352,6 +352,8 @@ def suffix 3 latest get 48 add put end immediate
 def @ get end suffix
 def ! put end suffix
 
+16 4 shl allot const txs
+
 def eval1
     over over find dup if
         tor drop drop fromr
@@ -372,6 +374,11 @@ def eval1
             then drop
             63 emit 10 emit 0 state put 0 exit
         then
+        over getu8 36 eq over 2 eq and if
+            over 2 add getu8 hexval dup 1 sub 15 lt if
+                tor drop drop fromr 4 shl txs add get compex -1 exit
+            then drop
+        then
     then
     over over number if
         tor drop drop fromr
@@ -388,6 +395,29 @@ def eval2
 end
 
 latest get 32 add get evalv put
+
+def tpush
+    txs getu4 1 add dup 16 eq if drop 1 then
+    dup txs putu4  4 shl txs add !
+end
+def tpop
+    txs getu4 dup zeq if drop 15 then
+    dup 1 sub txs putu4  4 shl txs add @
+end
+def tclr     0 begin dup 16 lt while 0 over 4 shl txs add ! 1 add repeat drop end
+tclr
+def {        here@ tpush 1 state! end
+def }        0 emitu4 0 state! end immediate
+
+def private  latest@ end
+def public   latest@ end
+def seal
+    over over eq if drop drop exit then
+    latest@ over eq if drop latest! exit then
+    tor latest@
+    begin dup @ rget eq zeq while @ repeat
+    fromr drop !
+end
 
 def print
     dup 63 shr if '- emit else neg then
@@ -485,11 +515,11 @@ def s-save
 end
 
 def s"
-    state@ if 0 emitlit 1 emitu4 6 emitu4 here@ dup 6 add here! 2 emitu4 then
+    state@ if 0 emitlit 'if exec then
     align here@ dup 16 add dup tor here! 0
     begin key dup '" eq over 63 shr or zeq while emitu8 1 add repeat
     drop 0 emitu8 dup rot ! fromr swap
-    state@ if rot here@ swap patch24 swap emitlit emitlit then
+    state@ if rot 'then exec swap emitlit emitlit then
 end immediate
 
 def unhash
@@ -520,13 +550,16 @@ def words
 end
 
 def save-rom
-    here@ 1 add 1 not and
-    0x13200416 8 emithex
-    dup 6 emithex
-    0xe12272111f647a28 16 emithex
-    0x112b115705132009 16 emithex
-    0x070 3 emithex
-    10 emit
-    entry begin over over gt while dup getu8 emit 2 add repeat
-    drop drop
+    here@ 1 add 1 not and  here@ tor  1 state!
+    entry emitlit  here@ rget sub
+    'dup compex  over lit24  'lt compex
+    1 emitu4 2 emitu4  here@  0 emitu8  2 emitu4
+    1 emitlit 'sys compex  'swap compex 'dup compex 'tor compex 'putu8 compex 'fromr compex
+    2 emitlit 'add compex  swap emitlit 'tor compex 'exit compex
+    here@ rget sub swap putu8
+    'drop compex  entry emitlit 'get compex  'tor compex 'exit compex
+    0 state!
+    rget begin dup here@ lt while dup getu4 1 emithex 1 add repeat drop
+    10 emit  fromr here!
+    entry begin over over gt while dup getu8 emit 2 add repeat drop drop
 end

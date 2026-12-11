@@ -1,6 +1,6 @@
 vm
 repl
-repl.rom
 *.tmp
-bad.rom
-/main.bundle
+*.patch
+*.bundle
+*.rom

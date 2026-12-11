@@ -9,7 +9,7 @@ A self-hosting, 64-bit `u4`-stream Forth and x86-64 ELF64 compiler/JIT in four f
 | File | Role |
 |---|---|
 | [vm.c](vm.c) | 16-opcode, 64-bit `u4`-stream VM (`HEAP = 131072` `u64`s, `STACK = 1024`) |
-| [1st.4th](1st.4th) | Stage 1 (450-`u4` hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
+| [1st.4th](1st.4th) | Stage 1 (compact hex seed) → Stage 2 (bootstrap Forth) → Stage 3 (64-bit stdlib, strings, temp lambdas, scoping, suffixes) |
 | [stage1.4th](stage1.4th) | Pure-Forth assembler that regenerates line 1 of [1st.4th](1st.4th) byte-for-byte |
 | [elf64.4th](elf64.4th) | Unified x86-64 ELF64 AOT compiler, SysV C FFI builder, and self-compiling JIT |
 | [test.sh](test.sh) | End-to-end build, fixed-point, AOT, FFI, and fault verification suite |
@@ -75,7 +75,7 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 
 `vm.c` has a single loader: it packs hex `u4`s into `mem[0..]` until the first non-hex delimiter byte (typically `\n`), starts executing at `u4` address `0`, and feeds the rest of the stream (then `stdin` after EOF) to `sys 1`.
 
-- `mem[0..31]` (`0..511`): Bootloader zone (450-`u4` Stage 1 in `1st.4th`, or 49-`u4` binary-read loop in `repl.rom`)
+- `mem[0..31]` (`0..511`): Bootloader zone (Stage 1 hex reader in `1st.4th`, or assembled binary-read loop in `repl.rom`)
 - `mem[32]` (`512`, `entry`): Entrypoint `u4` address (`repl` XT)
 - `mem[33]` (`528`, `here`): Next free `u4` address
 - `mem[34]` (`544`, `state`): `0` = interpret, `1` = compile
@@ -87,9 +87,9 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 
 ### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A 450-`u4` hex reader/assembler loaded at `u4` `0`. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` at `608`), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `char & 7`, `,` streams lowercase hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
+1. **Stage 1 (line 1 of `1st.4th`)**: A compact hex reader/assembler loaded at `u4` `0`. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` at `608`), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `char & 7`, `,` streams lowercase hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
 2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-`u64` dictionary entries) and installs `compex`, which automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
-3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `marker` dictionary checkpoints, and the prefix/suffix reader (`eval2`).
+3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `s"` strings, `marker` checkpoints, `$1`..`$f` temp lambdas, `private`/`public`/`seal` dictionary scoping, and the prefix/suffix reader (`eval2`).
 
 ## Prefix & Suffix Grammar
 
@@ -146,8 +146,8 @@ def main -77 c_abs print 10 emit end
 
 # after loading elf64.4th:
 dyn-begin
-need-lib libc.so.6`
-imp-sym abs`
+s" libc.so.6" need-lib
+s" abs" imp-sym
 dyn-end
 
 def _abs 0 got-va 1 ccall end

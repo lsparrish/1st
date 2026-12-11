@@ -57,6 +57,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `0x...`, `-0x...` | `( -- n )` | 64-bit hexadecimal literal (case-insensitive) |
 | `'c` | `( -- ascii )` | 2-char character literal (e.g. `'a`, `''`, `'0`, `` '` ``) |
 | `'word` | `( -- xt )` | Prefix `'`: quote XT of `word` instead of calling/compiling it |
+| `$1`..`$f` | *(varies)* | Prefix `$`: compile/execute temp lambda in `txs` slot `1..15` (composes with suffixes) |
 | `word@` | `( -- val )` | Suffix `@`: run/compile `word` then `get` |
 | `word!` | `( val -- )` | Suffix `!`: run/compile `word` then `put` |
 | `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (`flags = 3`) chains left-to-right |
@@ -76,6 +77,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `tor` | `( a -- )` `R:( -- a )` | Push TOS to return stack |
 | `fromr` | `( -- a )` `R:( a -- )` | Pop return stack to data stack |
 | `rget` | `( -- a )` `R:( a -- a )` | Copy top of return stack without popping |
+| `2swap` | `( a b c d -- c d a b )` | Swap top two pairs |
 
 ---
 
@@ -90,6 +92,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `getu8` | `( addr -- b )` | Read 8-bit `u8` (`9 2`) at `u4` address `addr` |
 | `putu8` | `( b addr -- )` | Write 8-bit `u8` (`a 2`) at `u4` address `addr` |
 | `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
+| `emitu8` | `( b -- )` | Emit `u8` `b` as two `u4`s at `here` |
 | `align` | `( -- )` | Round `here` up to next 16-`u4` (`u64`) boundary |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
 | `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`a 6`) at `addr` with `target` |
@@ -169,6 +172,14 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `hexval` | `( c -- v )` | Decode ASCII hex digit `c` to `0..15` (case-insensitive), or `16` otherwise |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
+| `txs` | `( -- addr )` | 16-cell temp XT ring: cell `0` (`u4 0`) = focus index (`0..15`), cells `1..15` = XTs |
+| `tpush` | `( xt -- )` | Advance `txs` focus (`1..15`, wrapping `15 -> 1`) and store `xt` |
+| `tpop` | `( -- xt )` | Fetch focused `xt` and step focus back (wrapping `0 -> 15`) |
+| `tclr` | `( -- )` | Zero all 16 cells of `txs` (resetting focus to `0`) |
+| `{` / `}` | `( -- )` | Compile anonymous temp word into `txs` (`}` emits `exit` and clears `state`, immediate) |
+| `private` | `( -- L0 )` | Snapshot `latest` before private helper definitions |
+| `public` | `( -- L1 )` | Snapshot `latest` before public definitions |
+| `seal` | `( L0 L1 -- )` | Unlink dictionary entries in `(L0, L1]` while keeping their code live |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
 | `!` | `( val addr -- )` | Suffix alias for `put` (`flags = 3`) |
@@ -186,8 +197,36 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `emit` | `( c -- )` | Write low byte of `c` to stdout |
 | `print` | `( n -- )` | Print signed 64-bit integer followed by a space |
 | `emithex` | `( val n -- )` | Emit `n` lowercase hex digits of `val` MSB-first |
-| `save-rom` | `( -- )` | Emit self-loading binary `.rom` (49-`u4` hex reader header + `\n` + raw bytes from `entry` to `here`) to stdout |
+| `unhash` | `( h -- )` | Decode and print a dictionary hash (or `<hex>` if non-invertible) |
+| `words` | `( -- )` | Print all visible words in the dictionary |
+| `save-rom` | `( -- )` | Assemble and emit self-loading binary `.rom` (hex bootloader + `\n` + raw bytes from `entry` to `here`) to stdout |
 | `bye` | `( -- )` | Halt VM (`0 exec`) |
+
+---
+
+## 9b. Strings ([1st.4th](1st.4th))
+
+Strings are `( addr len )` spans of packed `u8` bytes (`2` `u4`s per byte). Stored strings (`s"` and `s-save`) are length-prefixed (`u64` at `addr - 16`) and NUL-terminated.
+
+| Word | Stack Effect | Description |
+|---|---|---|
+| `s"` | `( -- addr len )` (`..."`) | Parse `"`-terminated string literal (immediate; works in interpret and compile state) |
+| `s-save` | `( addr len -- saddr )` | Copy string into heap with length header and NUL terminator, returning byte start |
+| `zlen` | `( zaddr -- len )` | Byte length of NUL-terminated string |
+| `z>s` | `( zaddr -- addr len )` | Convert NUL-terminated string to `( addr len )` |
+| `c>s` | `( caddr -- addr len )` | Convert counted string (pointer to length cell) to `( addr len )` |
+| `s>s` | `( saddr -- addr len )` | Recover `( addr len )` from `s-save`/`s"` byte start |
+| `s-type` | `( addr len -- )` | Write string bytes to stdout |
+| `s-eq` | `( a1 l1 a2 l2 -- flag )` | Compare two strings for byte equality |
+| `s-chr` | `( addr len c -- idx \| -1 )` | Find first index of byte `c`, or `-1` |
+| `s-drop` | `( addr len n -- addr' len' )` | Drop up to `n` leading bytes |
+| `s-take` | `( addr len n -- addr len' )` | Keep at most `n` leading bytes |
+| `s-triml` | `( addr len -- addr' len' )` | Strip leading whitespace (`<= 32`) |
+| `s-trimr` | `( addr len -- addr len' )` | Strip trailing whitespace (`<= 32`) |
+| `s-trim` | `( addr len -- addr' len' )` | Strip leading and trailing whitespace |
+| `s-split` | `( addr len c -- raddr rlen laddr llen )` | Split on first `c` into right remainder and left prefix |
+| `s-line` | `( addr len -- raddr rlen laddr llen )` | Split on first newline (`10`) |
+| `s-word` | `( addr len -- raddr rlen waddr wlen )` | Trim leading whitespace and split next whitespace-delimited word |
 
 ---
 
@@ -203,8 +242,8 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 | `hook` | `( -- )` (`<main> <emit>`) | Bind main-dictionary stub `<main>` XT to custom native emitter `<emit>` |
 | `scall` | `( arg... nr nargs -- ret )` | Emitter: invoke Linux x86-64 `syscall` with `0..6` stack arguments |
 | `dyn-begin` | `( -- )` | Begin dynamic ELF64 header (`PT_INTERP` = `/lib64/ld-linux-x86-64.so.2`) |
-| `need-lib` | `( -- )` (`<lib>\``) | Add `DT_NEEDED` shared library terminated by backtick `` ` `` |
-| `imp-sym` | `( -- )` (`<sym>\``) | Add dynamic symbol import terminated by backtick `` ` `` |
+| `need-lib` | `( addr len -- )` | Add `DT_NEEDED` shared library string |
+| `imp-sym` | `( addr len -- )` | Add dynamic symbol import string |
 | `dyn-end` | `( -- )` | Finalize `.dynsym`, `.hash`, `.rela.dyn`, `.dynamic`, and GOT slots |
 | `got-va` | `( idx -- va )` | Return virtual address of GOT entry `idx` |
 | `ccall` | `( arg... got_va nargs -- ret )` | Emitter: call SysV x86-64 C function via `got_va` with `nargs` stack arguments |
@@ -214,7 +253,7 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (450 `u4`s, `origin = 0`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) at `u4` `608`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`char & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (`origin = 0`). Stage 2's bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) at `u4` `608`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`char & 7`):
 
 | Token Form | Action |
 |---|---|
