@@ -2,7 +2,7 @@
 # Stage 2a: 15-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 608)
 # Symbols: subtract equal over emitu literal if then begin repeat
 #          token hash lookup register decimal scratch
-# Header u4 slots: 512=entry, 528=here, 544=state, 560=latest, 576=lastc, 592=evalv; pad=here+256.
+# Header u4 slots: 512=entry, 528=dp, 544=state, 560=latest, 576=lastc, 592=evalv; pad=here+256.
 
 =subtract ,dup ,nand ,111 ,add ,add ,exit
 =equal    :subtract ,110 ,swap ,lt ,dup ,nand ,exit
@@ -246,7 +246,8 @@ end
 def const align 528 get 64 add 0 reg emitlit 0 emitu4 end
 
 512 const entry
-528 const here
+528 const dp
+def here  dp get end
 544 const state
 560 const latest
 576 const lastc
@@ -306,14 +307,15 @@ end
 def div divmod swap drop end
 def mod divmod drop end
 
-def allot align here get dup rot add here put end
-def var   16 allot const end
+def allot dp get add dp put end
+def alloc align here swap allot end
+def var   16 alloc const end
 
 def marker
-    here get latest get
-    align here get 64 add 0 reg
+    here latest get
+    align here 64 add 0 reg
     emitlit latest emitlit 10 emitu4 0 emitu4
-    emitlit here emitlit 10 emitu4 0 emitu4
+    emitlit dp emitlit 10 emitu4 0 emitu4
     0 emitu4
 end
 
@@ -352,7 +354,7 @@ def suffix 3 latest get 48 add put end immediate
 def @ get end suffix
 def ! put end suffix
 
-16 4 shl allot const txs
+16 4 shl alloc const txs
 
 def eval1
     over over find dup if
@@ -406,7 +408,7 @@ def tpop
 end
 def tclr     0 begin dup 16 lt while 0 over 4 shl txs add ! 1 add repeat drop end
 tclr
-def {        here@ tpush 1 state! end
+def {        here tpush 1 state! end
 def }        0 emitu4 0 state! end immediate
 
 def private  latest@ end
@@ -509,14 +511,14 @@ def s-word
 end
 
 def s-save
-    align dup here@ ! here@ 16 add dup tor here!
+    align dup here ! 16 allot here tor
     begin dup while over getu8 emitu8 swap 2 add swap 1 sub repeat
     drop drop 0 emitu8 fromr
 end
 
 def s"
     state@ if 0 emitlit 'if exec then
-    align here@ dup 16 add dup tor here! 0
+    align here 16 allot here tor 0
     begin key dup '" eq over 63 shr or zeq while emitu8 1 add repeat
     drop 0 emitu8 dup rot ! fromr swap
     state@ if rot 'then exec swap emitlit emitlit then
@@ -550,16 +552,16 @@ def words
 end
 
 def save-rom
-    here@ 1 add 1 not and  here@ tor  1 state!
-    entry emitlit  here@ rget sub
+    here 1 add 1 not and  here tor  1 state!
+    entry emitlit  here rget sub
     'dup compex  over lit24  'lt compex
-    1 emitu4 2 emitu4  here@  0 emitu8  2 emitu4
+    1 emitu4 2 emitu4  here  0 emitu8  2 emitu4
     1 emitlit 'sys compex  'swap compex 'dup compex 'tor compex 'putu8 compex 'fromr compex
     2 emitlit 'add compex  swap emitlit 'tor compex 'exit compex
-    here@ rget sub swap putu8
+    here rget sub swap putu8
     'drop compex  entry emitlit 'get compex  'tor compex 'exit compex
     0 state!
-    rget begin dup here@ lt while dup getu4 1 emithex 1 add repeat drop
-    10 emit  fromr here!
+    rget begin dup here lt while dup getu4 1 emithex 1 add repeat drop
+    10 emit  fromr dp!
     entry begin over over gt while dup getu8 emit 2 add repeat drop drop
 end

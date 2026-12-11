@@ -77,7 +77,7 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 
 - `mem[0..31]` (`0..511`): Bootloader zone (Stage 1 hex reader in `1st.4th`, or assembled binary-read loop in `repl.rom`)
 - `mem[32]` (`512`, `entry`): Entrypoint `u4` address (`repl` XT)
-- `mem[33]` (`528`, `here`): Next free `u4` address
+- `mem[33]` (`528`, `dp`): Dictionary pointer (next free `u4` address; `here` reads `dp@`)
 - `mem[34]` (`544`, `state`): `0` = interpret, `1` = compile
 - `mem[35]` (`560`, `latest`): `u4` address of head of the active dictionary linked list
 - `mem[36]` (`576`, `lastc`): Last byte read by `word` (used by `#` comments)

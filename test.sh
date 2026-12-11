@@ -50,7 +50,7 @@ var pa var pb pa pb! 42 pb@! pb@@ print
 'dup@ 'dup get eq print
 var pv 'inc pv! 41 pv@ exec print
 6 7 mul print -6 7 mul print 23 5 divmod print print 1 32 shl 31 shr print 12 10 xor print
-32 allot const nb nb 15 and print 0 nb ! 0 nb 16 add !
+32 alloc const nb nb 15 and print 0 nb ! 0 nb 16 add !
 0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
 0xAB nb 3 add putu8 nb 3 add getu8 print
 0xC nb 7 add putu4 nb 7 add getu4 print
@@ -69,7 +69,7 @@ if [ "$out" != "$expected" ]; then
     exit 1
 fi
 vm_nib=$(./vm repl.rom <<'EOF'
-32 allot const nb nb 15 and print 0 nb ! 0 nb 16 add !
+32 alloc const nb nb 15 and print 0 nb ! 0 nb 16 add !
 0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
 0xAB nb 3 add putu8 nb 3 add getu8 print
 0xC nb 7 add putu4 nb 7 add getu4 print

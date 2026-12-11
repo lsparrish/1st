@@ -38,7 +38,7 @@ Constants returning fixed `u4` addresses in `mem[32..37]` (above the `0..511` bo
 | Word | Stack Effect | Addr | Description |
 |---|---|---|---|
 | `entry` | `( -- 512 )` | `512` | Entrypoint `u4` address (`repl` XT) |
-| `here` | `( -- 528 )` | `528` | Next free `u4` address |
+| `dp` | `( -- 528 )` | `528` | Dictionary pointer slot (next free `u4` address; read via `here`) |
 | `state` | `( -- 544 )` | `544` | Compiler state (`0` = interpret, `1` = compile) |
 | `latest` | `( -- 560 )` | `560` | `u4` address of newest dictionary entry |
 | `lastc` | `( -- 576 )` | `576` | Last character code read by `word` |
@@ -93,10 +93,12 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `putu8` | `( b addr -- )` | Write 8-bit `u8` (`a 2`) at `u4` address `addr` |
 | `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
 | `emitu8` | `( b -- )` | Emit `u8` `b` as two `u4`s at `here` |
-| `align` | `( -- )` | Round `here` up to next 16-`u4` (`u64`) boundary |
+| `here` | `( -- addr )` | Return current dictionary pointer (`dp@`) |
+| `align` | `( -- )` | Round `dp` up to next 16-`u4` (`u64`) boundary |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
 | `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`a 6`) at `addr` with `target` |
-| `allot` | `( nu4 -- addr )` | Align `here` and reserve `nu4` `u4`s |
+| `allot` | `( nu4 -- )` | Advance `dp` by `nu4` `u4`s |
+| `alloc` | `( nu4 -- addr )` | Align `dp`, reserve `nu4` `u4`s, and return base address |
 | `var` | `( -- )` (`<name>`) | Allocate 1 `u64` (16 `u4`s) and define a word pushing its `u4` address |
 | `const` | `( val -- )` (`<name>`) | Define a word pushing constant `val` |
 

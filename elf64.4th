@@ -12,7 +12,7 @@
 #   r15 = BC_MAP base (32-bit native VA per u4 addr)
 #   rsp = native return stack (16-byte aligned across ccall invocations)
 
-here@ latest@
+here latest@
 marker -elf
 
 private rot rot
@@ -49,8 +49,8 @@ var n_lib     var n_imp     var has_dyn
 var p_rbx     var p_r15     var p_exp
 var p_jit     var p_jitsz   var o_bye     var o_exp     var o_jit
 
-16 4 shl allot const lib_str
-32 4 shl allot const imp_str
+16 4 shl alloc const lib_str
+32 4 shl alloc const imp_str
 
 def ctx    aot_ctx@ end         # Hooked to off_jctx<<1 in self-compiled JIT
 def vget   4 shl ctx add @ end
@@ -493,7 +493,7 @@ def finish-elf  # ( memsz_extra -- )
 
     align16  c_pos vget o_mem!
     0 begin dup main_u64s lt while
-        dup here 4 shr eq if main_here
+        dup dp 4 shr eq if main_here
         else dup latest 4 shr eq if main_lat
         else dup 4 shl @
         then then
@@ -609,9 +609,9 @@ end
 
 
 # --- Allocate AOT buffers after code (keeps XTs within 64K-u64 BC_MAP) ------
-262144  allot aot_buf!
-166144  allot aot_ctx!
-1048576 allot aot_bc!
+262144  alloc aot_buf!
+166144  alloc aot_ctx!
+1048576 alloc aot_bc!
 
 0 c_nhk vset
 'not    'x.not    add-hook   'and    'x.and    add-hook

@@ -22,12 +22,12 @@ marker -stage1
 
 def u64s 4 shl end
 
-64   u64s allot const fixup-sites     # Target u4 address of each 3-u4 forward reference
-64   u64s allot const fixup-labels    # Label variable pointer for each forward reference
-512  allot const name-chars           # Packed ASCII bytes of the current 16-name set
-16   u64s allot const name-starts     # Start u4 address in name-chars for name i
-16   u64s allot const name-lengths    # Character length of name i
-8    u64s allot const prefix-handlers # Maps prefix slot (char & 7) -> handler label variable
+64   u64s alloc const fixup-sites     # Target u4 address of each 3-u4 forward reference
+64   u64s alloc const fixup-labels    # Label variable pointer for each forward reference
+512  alloc const name-chars           # Packed ASCII bytes of the current 16-name set
+16   u64s alloc const name-starts     # Start u4 address in name-chars for name i
+16   u64s alloc const name-lengths    # Character length of name i
+8    u64s alloc const prefix-handlers # Maps prefix slot (char & 7) -> handler label variable
 
 var image-base                  # Host `here` where Stage 1 assembly starts
 var fixup-count                 # Number of recorded forward label fixups
@@ -37,7 +37,7 @@ var name-count                  # Number of names currently loaded (<= bucket-co
 # --- Image addressing and u4 emission ----------------------------------------
 
 # ( -- addr ) Current target u4 address (relative to `origin`).
-def cursor       here@ image-base@ sub origin add end
+def cursor       here image-base@ sub origin add end
 
 # ( addr -- u4_addr ) Map a target u4 address to its host u4 address.
 def image-addr   origin sub image-base@ add end
@@ -259,7 +259,7 @@ def print-hex-u4  dup 9 gt 39 and add '0 add emit end
 
 # Print the assembled Stage 1 u4 stream starting at `image-base` as a single hex line.
 def print-hex-image
-    image-base@ begin dup here@ lt while
+    image-base@ begin dup here lt while
         dup getu4 print-hex-u4
         1 add
     repeat
@@ -296,7 +296,7 @@ prefix-define   '= on-prefix
 
 def check-size cursor 513 lt zeq if -1 sys then end
 
-here@ image-base!
+here image-base!
 0 fixup-count!
 
 # Initialize `here` to Stage 2 start (864, right after header + 16-u64 symbol-table).
