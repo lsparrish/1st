@@ -280,8 +280,8 @@ label prefix-emit      label emit-hex-loop    label emit-hex-u4       label comp
 find-hash-seed const opcode-seed
 opcode-seed pack-opcode-table const opcode-table
 
-# Read the 14 Stage 2 bootstrap symbol names (no comments on this line) and solve MPH.
-14 read-names subtract equal emitu literal if then begin repeat token hash lookup register decimal scratch
+# Read the 15 Stage 2 bootstrap symbol names (no comments on this line) and solve MPH.
+15 read-names subtract equal over emitu literal if then begin repeat token hash lookup register decimal scratch
 find-hash-seed const symbol-seed
 
 # Bind the 6 Stage 1 prefixes into their collision-free `char & 7` slots:
