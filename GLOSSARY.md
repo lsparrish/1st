@@ -33,17 +33,16 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 2. System & Header Slots ([1st.4th](1st.4th))
 
-Constants returning fixed `u4` addresses in `mem[1..39]`:
+Constants returning fixed `u4` addresses in `mem[32..37]` (above the `0..511` bootloader zone):
 
 | Word | Stack Effect | Addr | Description |
 |---|---|---|---|
-| `entry` | `( -- 16 )` | `16` | Initial entrypoint `u4` address (`640`) |
-| `here` | `( -- 32 )` | `32` | Next free `u4` address |
-| `state` | `( -- 48 )` | `48` | Compiler state (`0` = interpret, `1` = compile) |
-| `latest` | `( -- 64 )` | `64` | `u4` address of newest dictionary entry |
-| `lastc` | `( -- 80 )` | `80` | Last character code read by `word` |
-| `evalv` | `( -- 96 )` | `96` | XT of active token evaluator (`eval2`) |
-| `c8chars` | `( -- 128 )` | `128` | Base of 256-`u8` character class/base-36 table (`mem[8..39]`) |
+| `entry` | `( -- 512 )` | `512` | Entrypoint `u4` address (`repl` XT) |
+| `here` | `( -- 528 )` | `528` | Next free `u4` address |
+| `state` | `( -- 544 )` | `544` | Compiler state (`0` = interpret, `1` = compile) |
+| `latest` | `( -- 560 )` | `560` | `u4` address of newest dictionary entry |
+| `lastc` | `( -- 576 )` | `576` | Last character code read by `word` |
+| `evalv` | `( -- 592 )` | `592` | XT of active token evaluator (`eval2`) |
 
 ---
 
@@ -168,7 +167,7 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
-| `c8encode` | `( c -- v )` | Look up `c` in `c8chars`: `0..35` for base-36 alnum (`0..15` hex), `0x40..0x5f` punctuation, `0x80` whitespace/control (`0..32`), `0xff` DEL/non-ASCII/out-of-range |
+| `hexval` | `( c -- v )` | Decode ASCII hex digit `c` to `0..15` (case-insensitive), or `16` otherwise |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
@@ -186,6 +185,8 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `key` | `( -- c )` | Read byte from stdin (`-1` on EOF) |
 | `emit` | `( c -- )` | Write low byte of `c` to stdout |
 | `print` | `( n -- )` | Print signed 64-bit integer followed by a space |
+| `emithex` | `( val n -- )` | Emit `n` lowercase hex digits of `val` MSB-first |
+| `save-rom` | `( -- )` | Emit self-loading binary `.rom` (49-`u4` hex reader header + `\n` + raw bytes from `entry` to `here`) to stdout |
 | `bye` | `( -- )` | Halt VM (`0 exec`) |
 
 ---
@@ -213,7 +214,7 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (432 `u4`s, `origin = 640`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`((c8 - 1) >> 2) & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (450 `u4`s, `origin = 0`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) at `u4` `608`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`char & 7`):
 
 | Token Form | Action |
 |---|---|

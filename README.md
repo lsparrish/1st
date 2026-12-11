@@ -4,12 +4,12 @@ A self-hosting, 64-bit `u4`-stream Forth and x86-64 ELF64 compiler/JIT in four f
 
 ## Overview
 
-`1st` bootstraps from a small (<200-line) ISO C11 VM ([vm.c](vm.c)) through a three-stage Forth tower ([1st.4th](1st.4th)), regenerates its own Stage 1 hex seed ([stage1.4th](stage1.4th)), and compiles itself into a standalone, self-compiling x86-64 Linux ELF64 JIT binary ([elf64.4th](elf64.4th)).
+`1st` bootstraps from a small (<120-line) ISO C11 VM ([vm.c](vm.c)) through a three-stage Forth tower ([1st.4th](1st.4th)), regenerates its own Stage 1 hex seed ([stage1.4th](stage1.4th)), and compiles itself into a standalone, self-compiling x86-64 Linux ELF64 JIT binary ([elf64.4th](elf64.4th)).
 
 | File | Role |
 |---|---|
 | [vm.c](vm.c) | 16-opcode, 64-bit `u4`-stream VM (`HEAP = 131072` `u64`s, `STACK = 1024`) |
-| [1st.4th](1st.4th) | Stage 1 (432-`u4` hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
+| [1st.4th](1st.4th) | Stage 1 (450-`u4` hex) → Stage 2 (bootstrap Forth) → Stage 3 (full 64-bit stdlib, markers, suffixes) |
 | [stage1.4th](stage1.4th) | Pure-Forth assembler that regenerates line 1 of [1st.4th](1st.4th) byte-for-byte |
 | [elf64.4th](elf64.4th) | Unified x86-64 ELF64 AOT compiler, SysV C FFI builder, and self-compiling JIT |
 | [test.sh](test.sh) | End-to-end build, fixed-point, AOT, FFI, and fault verification suite |
@@ -28,8 +28,8 @@ Or build and run manually:
 # 1. Build the C VM
 cc -O2 -Wall -Wextra -Wpedantic -Werror -std=c11 vm.c -o vm
 
-# 2. Bootstrap the portable big-endian ROM from 1st.4th
-./vm -o repl.rom < 1st.4th
+# 2. Bootstrap the self-loading ROM from 1st.4th
+{ cat 1st.4th; printf '\nsave-rom\n'; } | ./vm > repl.rom
 
 # 3. Compile the standalone native x86-64 JIT REPL
 { cat elf64.4th; printf '\ncompile-repl\n'; } | ./vm repl.rom > repl
@@ -41,9 +41,10 @@ chmod +x repl
 
 ### Fixed-Point Checks
 
-`1st` verifies two fixed points in [test.sh](test.sh):
+`1st` verifies three fixed points in [test.sh](test.sh):
 1. **Stage 1 fixed point**: Both `./vm repl.rom < stage1.4th` and `./repl < stage1.4th` emit line 1 of [1st.4th](1st.4th) byte-for-byte.
-2. **Self-compiling JIT fixed point**: `{ cat elf64.4th; printf '\ncompile-repl\n'; } | ./repl` emits a byte-identical `./repl` binary.
+2. **ROM fixed point**: Both `printf 'save-rom\n' | ./vm repl.rom` and `printf 'save-rom\n' | ./repl` emit a byte-identical `repl.rom`.
+3. **Self-compiling JIT fixed point**: `{ cat elf64.4th; printf '\ncompile-repl\n'; } | ./repl` emits a byte-identical `./repl` binary.
 
 ## Architecture
 
@@ -70,23 +71,23 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 | `0xe` | `lt` | `( a b -- a<b )` | Unsigned less-than (`-1` true, `0` false) |
 | `0xf` | `sys` | `( ... nr -- ... )` | `1`=getchar, `2`=putchar (any other `nr` faults) |
 
-### Memory Header (`mem[0..39]`) & ROM Format
+### Uniform Stream Format & Memory Map
 
-`.rom` snapshots are serialized as portable big-endian `u64` words, matching MSB-first `u4` order on disk.
+`vm.c` has a single loader: it packs hex `u4`s into `mem[0..]` until the first non-hex delimiter byte (typically `\n`), starts executing at `u4` address `0`, and feeds the rest of the stream (then `stdin` after EOF) to `sys 1`.
 
-- `mem[0]` (`0`): Reserved (`0`, used by `load_stream` to auto-detect binary `.rom` vs. hex text)
-- `mem[1]` (`16`, `entry`): Entrypoint `u4` address (`640`, i.e. `u64` #40)
-- `mem[2]` (`32`, `here`): Next free `u4` address
-- `mem[3]` (`48`, `state`): `0` = interpret, `1` = compile
-- `mem[4]` (`64`, `latest`): `u4` address of head of the active dictionary linked list
-- `mem[5]` (`80`, `lastc`): Last byte read by `word` (used by `#` comments)
-- `mem[6]` (`96`, `evalv`): XT of active evaluator (Stage 2 bootstrap evaluator, then `eval2` in Stage 3)
-- `mem[8..39]` (`128..639`, `c8chars`): 256-`u8` lookup table (`0..35` base-36 digits, `0x40..0x5f` printable punctuation, `0x80` whitespace/control, `0xff` DEL/non-ASCII)
+- `mem[0..31]` (`0..511`): Bootloader zone (450-`u4` Stage 1 in `1st.4th`, or 49-`u4` binary-read loop in `repl.rom`)
+- `mem[32]` (`512`, `entry`): Entrypoint `u4` address (`repl` XT)
+- `mem[33]` (`528`, `here`): Next free `u4` address
+- `mem[34]` (`544`, `state`): `0` = interpret, `1` = compile
+- `mem[35]` (`560`, `latest`): `u4` address of head of the active dictionary linked list
+- `mem[36]` (`576`, `lastc`): Last byte read by `word` (used by `#` comments)
+- `mem[37]` (`592`, `evalv`): XT of active evaluator (Stage 2 bootstrap evaluator, then `eval2` in Stage 3)
+- `mem[38..53]` (`608..863`): Stage 1's 16-`u64` MPH `symbol-table` (Stage 2 begins at `864`)
 - `here + 256` (`pad`): Scratch buffer for `word` (packed `u8` bytes, 2 `u4`s each)
 
 ### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A 432-`u4` hex reader/assembler. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) over `c8chars` tokens at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` allocated at initial `here`), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `((c8 - 1) >> 2) & 7`, `,` streams hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
+1. **Stage 1 (line 1 of `1st.4th`)**: A 450-`u4` hex reader/assembler loaded at `u4` `0`. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the 16 Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` at `608`), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `char & 7`, `,` streams lowercase hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
 2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-`u64` dictionary entries) and installs `compex`, which automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
 3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `marker` dictionary checkpoints, and the prefix/suffix reader (`eval2`).
 

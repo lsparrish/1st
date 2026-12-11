@@ -1,31 +1,31 @@
-135301220a0132f334117d132a821280b1328b201328b7412096e1336a24116d1330f211fb4b118c4c1e070e08366207176d127fc4c13363b70111f130ffc4c1240b4b920132f331331e3900132f3315378406133423120fc4c4b4b4b4b13430b0744b4b6112db8b132f334116d1334225013309370122090133183a00111f412f6b1336124c1336a21337a7013309316140000b1220904116b1220a0a61131341c70132f334120ae133f021341c3132f334114d133d725014584661334234b4b107c965bf0134e2a8d6d120fc4c1220904111b1220a0a10
-# Stage 2a: 16-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at initial here)
+1336013210a0111f4111b130d2241221e1302f251300c701300c741261e130842412d0b12096e1307a24b4b4b1e000968193a01106d127fc4c130d4b7012d0b0111f130913900111f1464746130b43120fc4c4b4b4b4b13260b0744b4b6112db8b111f41261e130b425001308037013210901308d3a00111f412f6b130d22111b130d42130ed7013080316140000b13210904116b13210a0a6113131ac70111f41261e13180212d0b412096e1316f212d9b41210e130d22131ac3111f1314c701453896130b434b4b105bf0134e2a8d7c966d120fc4c13210904111b13210a0a10
+# Stage 2a: 16-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 608)
 # Symbols: subtract equal putu emitu patch literal if then begin repeat
 #          token hash lookup register decimal scratch
-# Header u4 slots: 16=entry, 32=here, 48=state, 64=latest, 80=lastc, 96=evalv, 128=c8chars; pad=here+256.
+# Header u4 slots: 512=entry, 528=here, 544=state, 560=latest, 576=lastc, 592=evalv; pad=here+256.
 
 =subtract ,dup ,nand ,111 ,add ,add ,exit
 =equal :subtract ,110 ,swap ,lt ,dup ,nand ,exit
 
 =putu ,put ,1 ,exit
-=emitu ,1220 ,get ,0 ,dup ,111 ,add ,1220 ,put ,0 ,put ,1 ,exit
+=emitu ,13210 ,get ,0 ,dup ,111 ,add ,13210 ,put ,0 ,put ,1 ,exit
 =patch ,put ,6 ,exit
-=literal ,111 :emitu ,116 :emitu ,1220 ,get ,0 ,dup ,116 ,add ,1220 ,put ,0 ,put ,6 ,exit
-=if      ,111 :emitu ,116 :emitu ,1220 ,get ,0 ,dup ,116 ,add ,1220 ,put ,0 ,112 :emitu ,exit
-=then    ,1220 ,get ,0 ,swap ,put ,6 ,exit
-=begin   ,1220 ,get ,0 ,exit
+=literal ,111 :emitu ,116 :emitu ,13210 ,get ,0 ,dup ,116 ,add ,13210 ,put ,0 ,put ,6 ,exit
+=if      ,111 :emitu ,116 :emitu ,13210 ,get ,0 ,dup ,116 ,add ,13210 ,put ,0 ,112 :emitu ,exit
+=then    ,13210 ,get ,0 ,swap ,put ,6 ,exit
+=begin   ,13210 ,get ,0 ,exit
 =repeat  ,swap ,110 :literal :literal ,112 :emitu :then ,exit
 
 =token
     !begin
-        ,111 ,sys ,dup ,1250 ,put ,0
+        ,111 ,sys ,dup ,13240 ,put ,0
         ,dup ,123f ,shr !if ,drop ,110 ,110 ,exit !then
         ,dup ,1221 ,lt !if ,drop !repeat
-    ,1220 ,get ,0 ,13100 ,add ,dup ,tor ,swap
+    ,13210 ,get ,0 ,13100 ,add ,dup ,tor ,swap
     !begin
         ,tor ,dup ,fromr ,swap ,put ,2
         ,112 ,add
-        ,111 ,sys ,dup ,1250 ,put ,0
+        ,111 ,sys ,dup ,13240 ,put ,0
         ,dup ,1221 :subtract ,130df ,lt !if !repeat
     ,drop ,fromr ,dup ,tor :subtract ,111 ,shr ,fromr ,swap ,exit
 
@@ -48,7 +48,7 @@
     ,drop ,swap ,drop ,exit
 
 =lookup
-    :hash ,tor ,1240 ,get ,0
+    :hash ,tor ,13230 ,get ,0
     !begin
         ,dup !if
             ,dup ,1230 ,add ,get ,0 ,112 :equal ,dup ,nand !if
@@ -62,14 +62,14 @@
 
 =register
     :token :hash
-    ,1220 ,get ,0 ,120f ,add ,114 ,shr
+    ,13210 ,get ,0 ,120f ,add ,114 ,shr
     ,dup ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,tor
-    ,114 ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,1220 ,put ,0
-    ,1240 ,get ,0 ,fromr ,dup ,tor ,put ,0
+    ,114 ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,13210 ,put ,0
+    ,13230 ,get ,0 ,fromr ,dup ,tor ,put ,0
     ,fromr ,dup ,tor ,1210 ,add ,put ,0
     ,fromr ,dup ,tor ,1230 ,add ,put ,0
     ,fromr ,dup ,tor ,1220 ,add ,put ,0
-    ,fromr ,1240 ,put ,0 ,exit
+    ,fromr ,13230 ,put ,0 ,exit
 
 =decimal
     ,dup ,110 :equal !if ,drop ,drop ,110 ,exit !then
@@ -83,7 +83,7 @@
     !begin
         ,dup !if
             ,tor ,dup ,fromr ,swap ,get ,2
-            ,dup ,add ,13080 ,add ,get ,2
+            ,1230 :subtract
             ,dup ,120a ,lt ,dup ,nand !if
                 ,drop ,drop ,drop ,fromr ,drop ,fromr ,drop ,110 ,exit
             !then
@@ -98,7 +98,7 @@
     ,tor ,dup ,fromr ,swap ,tor ,dup ,fromr ,swap :lookup ,dup !if
         ,tor ,drop ,drop ,fromr
         ,dup ,1220 ,add ,get ,0
-        ,swap ,1230 ,add ,get ,0 ,111 :equal ,1230 ,get ,0 ,110 :equal ,dup ,nand ,swap ,dup ,nand ,nand !if
+        ,swap ,1230 ,add ,get ,0 ,111 :equal ,13220 ,get ,0 ,110 :equal ,dup ,nand ,swap ,dup ,nand ,nand !if
             ,exec ,exit
         !then
         ,dup ,110 :equal !if :emitu ,exit !then
@@ -123,20 +123,20 @@
     !then ,drop
     ,tor ,dup ,fromr ,swap ,tor ,dup ,fromr ,swap :decimal !if
         ,tor ,drop ,drop ,fromr
-        ,1230 ,get ,0 !if :literal !then ,exit
+        ,13220 ,get ,0 !if :literal !then ,exit
     !then
-    ,drop ,drop ,123f ,112 ,sys ,120a ,112 ,sys ,110 ,1230 ,put ,0 ,exit
+    ,drop ,drop ,123f ,112 ,sys ,120a ,112 ,sys ,110 ,13220 ,put ,0 ,exit
 scratch
-=scratch ,1260 ,put ,0 ,exit
+=scratch ,13250 ,put ,0 ,exit
 !scratch
 =scratch ,put ,0 ,exit
 scratch 0 !register put
 
-=scratch ,1220 ,get ,0 ,120f ,add ,120f ,dup ,nand ,nand ,dup ,nand ,1240 ,add ,1220 :register ,111 ,1230 ,put ,0 ,exit
+=scratch ,13210 ,get ,0 ,120f ,add ,120f ,dup ,nand ,nand ,dup ,nand ,1240 ,add ,1220 :register ,111 ,13220 ,put ,0 ,exit
 scratch 0 !register def
-=scratch ,110 :emitu ,110 ,1240 ,get ,0 ,1230 ,add ,put ,0 ,110 ,1230 ,put ,0 ,exit
+=scratch ,110 :emitu ,110 ,13230 ,get ,0 ,1230 ,add ,put ,0 ,110 ,13220 ,put ,0 ,exit
 scratch 1 !register end
-=scratch ,111 ,1240 ,get ,0 ,1230 ,add ,put ,0 ,exit
+=scratch ,111 ,13230 ,get ,0 ,1230 ,add ,put ,0 ,exit
 scratch 1 !register immediate
 
 token    0 !register word
@@ -176,21 +176,21 @@ repeat   1 !register repeat
 =scratch
     !begin
         :token ,dup ,110 :equal !if ,drop ,drop ,exit !then
-        ,1260 ,get ,0 ,exec
+        ,13250 ,get ,0 ,exec
         ,111 !if
     !repeat
 scratch 0 !register repl
 !scratch
 
-64 get 32 add get 16 put
+560 get 32 add get 512 put
 
 def over  tor dup fromr swap end
 def not   dup nand end
 def and   nand not end
 def or    not swap not nand end
-def else  0 lit24 1 emitu4 6 emitu4 32 get dup 6 add 32 put 2 emitu4 swap 32 get swap patch24 end immediate
+def else  0 lit24 1 emitu4 6 emitu4 528 get dup 6 add 528 put 2 emitu4 swap 528 get swap patch24 end immediate
 def compex
-    48 get 0 eq if
+    544 get 0 eq if
         exec exit
     else
         dup 0 eq if emitu4 exit then
@@ -210,7 +210,7 @@ end
 
 def rot    tor swap fromr swap end
 def rget   fromr fromr dup tor swap tor end
-def align  32 get 15 add 15 not and 32 put end
+def align  528 get 15 add 15 not and 528 put end
 def until  lit24 2 emitu4 end immediate
 def again  0 lit24 lit24 2 emitu4 end immediate
 
@@ -243,15 +243,14 @@ def emitlit
     drop drop
 end
 
-def const align 32 get 64 add 0 reg emitlit 0 emitu4 end
+def const align 528 get 64 add 0 reg emitlit 0 emitu4 end
 
-16 const entry
-32 const here
-48 const state
-64 const latest
-80 const lastc
-96 const evalv
-128 const c8chars
+512 const entry
+528 const here
+544 const state
+560 const latest
+576 const lastc
+592 const evalv
 
 def recurse latest get 32 add get emitlit 3 emitu4 end immediate
 
@@ -312,13 +311,16 @@ def var   16 allot const end
 
 def marker
     here get latest get
-    align 32 get 64 add 0 reg
-    emitlit 64 emitlit 10 emitu4 0 emitu4
-    emitlit 32 emitlit 10 emitu4 0 emitu4
+    align here get 64 add 0 reg
+    emitlit latest emitlit 10 emitu4 0 emitu4
+    emitlit here emitlit 10 emitu4 0 emitu4
     0 emitu4
 end
 
-def c8encode  dup 256 lt if dup add c8chars add getu8 else drop 255 then end
+def hexval
+    dup 48 sub dup 10 lt if swap drop exit then drop
+    32 or 97 sub dup 6 lt if 10 add exit then drop 16
+end
 
 def number
     dup zeq if drop drop 0 exit then
@@ -334,7 +336,7 @@ def number
         0
         begin over while
             4 shl
-            rot dup 2 add swap getu8 c8encode
+            rot dup 2 add swap getu8 hexval
             dup 16 lt zeq if
                 drop drop drop drop fromr drop 0 exit
             then
@@ -393,4 +395,23 @@ def print
     begin 10 divmod swap neg '0 add tor dup zeq until drop
     begin fromr dup while emit repeat drop
     32 emit
+end
+
+def emithex
+    begin dup while
+        1 sub tor dup rget 2 shl shr 15 and
+        dup 9 gt 39 and add '0 add emit fromr
+    repeat drop drop
+end
+
+def save-rom
+    here@ 1 add 1 not and
+    0x13200416 8 emithex
+    dup 6 emithex
+    0xe12272111f647a28 16 emithex
+    0x112b115705132009 16 emithex
+    0x070 3 emithex
+    10 emit
+    entry begin over over gt while dup getu8 emit 2 add repeat
+    drop drop
 end

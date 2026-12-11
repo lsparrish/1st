@@ -626,8 +626,8 @@ def finish-elf  # ( memsz_extra -- )
     align16
     c_pos vget o_mem!
     0 begin dup main_u64s lt while
-        dup 2 eq if main_here
-        else dup 4 eq if main_lat
+        dup here 4 shr eq if main_here
+        else dup latest 4 shr eq if main_lat
         else dup 4 shl @
         then then
         e8 1 add

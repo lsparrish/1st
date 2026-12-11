@@ -8,19 +8,23 @@ echo "[1/6] Compiling vm.c ($CFLAGS)..."
 $CC $CFLAGS vm.c -o vm
 
 echo "[2/6] Bootstrapping repl.rom from 1st.4th and compiling standalone JIT ./repl via elf64.4th..."
-./vm -o repl.rom < 1st.4th
+{ cat 1st.4th; printf '\nsave-rom\n'; } | ./vm > repl.rom
 { cat elf64.4th; printf '\ncompile-repl\n'; } | ./vm repl.rom > repl
 chmod +x repl
 
-echo "[3/6] Verifying stage1.4th and self-compilation fixed points..."
+echo "[3/6] Verifying stage1.4th, save-rom, and self-compilation fixed points..."
 head -n 1 1st.4th > line1.tmp
 ./vm repl.rom < stage1.4th > s1_vm.tmp
 ./repl < stage1.4th > s1_elf.tmp
 cmp line1.tmp s1_vm.tmp
 cmp line1.tmp s1_elf.tmp
+printf 'save-rom\n' | ./vm repl.rom > rom_vm.tmp
+printf 'save-rom\n' | ./repl > rom_elf.tmp
+cmp repl.rom rom_vm.tmp
+cmp repl.rom rom_elf.tmp
 { cat elf64.4th; printf '\ncompile-repl\n'; } | ./repl > repl2.tmp
 cmp repl repl2.tmp
-rm -f line1.tmp s1_vm.tmp s1_elf.tmp repl2.tmp
+rm -f line1.tmp s1_vm.tmp s1_elf.tmp rom_vm.tmp rom_elf.tmp repl2.tmp
 
 echo "[4/6] Running 64-bit Forth core, hex, JIT, marker, and suffix tests..."
 out=$(./repl <<'EOF'
@@ -52,11 +56,11 @@ var pv 'inc pv! 41 pv@ exec print
 0xC nb 7 add putu4 nb 7 add getu4 print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 -1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
-'0 c8encode print 'f c8encode print 'F c8encode print 'z c8encode print 'Z c8encode print '! c8encode print '~ c8encode print 32 c8encode print -1 c8encode print 256 c8encode print 304 c8encode print
+'0 hexval print '9 hexval print 'a hexval print 'f hexval print 'A hexval print 'F hexval print 'g hexval print 32 hexval print -1 hexval print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 15 15 35 35 64 95 128 255 255 255 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
@@ -68,11 +72,16 @@ vm_nib=$(./vm repl.rom <<'EOF'
 0xC nb 7 add putu4 nb 7 add getu4 print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 -1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
-'0 c8encode print 'f c8encode print 'F c8encode print 'z c8encode print 'Z c8encode print '! c8encode print '~ c8encode print 32 c8encode print -1 c8encode print 256 c8encode print 304 c8encode print
+'0 hexval print '9 hexval print 'a hexval print 'f hexval print 'A hexval print 'F hexval print 'g hexval print 32 hexval print -1 hexval print
 EOF
 )
-if [ "$vm_nib" != "0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 15 15 35 35 64 95 128 255 255 255 " ]; then
-    echo "FAIL: vm_nib expected [0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 15 15 35 35 64 95 128 255 255 255 ], got [$vm_nib]" >&2
+if [ "$vm_nib" != "0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 " ]; then
+    echo "FAIL: vm_nib expected [0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 ], got [$vm_nib]" >&2
+    exit 1
+fi
+pipe_out=$({ cat repl.rom; printf '21 21 add print\n'; } | ./vm)
+if [ "$pipe_out" != "42 " ]; then
+    echo "FAIL: piped repl.rom expected [42 ], got [$pipe_out]" >&2
     exit 1
 fi
 
@@ -180,17 +189,12 @@ if printf '3 sys\n' | ./vm repl.rom 2>/dev/null; then
     echo "FAIL: 3 sys should exit non-zero" >&2
     exit 1
 fi
-rm -f bad.rom
-if printf 'drop\n' | ./vm repl.rom -o bad.rom 2>/dev/null; then
+if printf 'drop\n' | ./vm repl.rom 2>/dev/null; then
     echo "FAIL: ds underflow should exit non-zero" >&2
     exit 1
 fi
 if printf '1 0 div\n' | ./vm repl.rom 2>/dev/null; then
     echo "FAIL: division by zero should exit non-zero" >&2
-    exit 1
-fi
-if [ -e bad.rom ]; then
-    echo "FAIL: -o snapshot should not be written on VM fault" >&2
     exit 1
 fi
 if ./vm repl.rom extra.4th 2>/dev/null; then
