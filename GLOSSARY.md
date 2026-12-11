@@ -161,14 +161,14 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed `u8`s at `pad` (`2048000`, `len == 0` on EOF) |
-| `hash` | `( addr len -- h )` | Case-insensitive DJB2 hash (`seed = 5381`) |
+| `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed `u8`s at `here + 256` (`len == 0` on EOF) |
+| `hash` | `( addr len -- h )` | Case-insensitive 64-bit hash (`h = h * 33 + c`, `seed = 1`) |
 | `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register 4-`u64` dictionary entry |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
 | `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
-| `c8encode` | `( c -- v )` | Look up `c` in `c8chars`: `0..35` for base-36 alnum (`0..15` hex), `0x40..0x5f` punctuation, `0xff` other/out-of-range |
+| `c8encode` | `( c -- v )` | Look up `c` in `c8chars`: `0..35` for base-36 alnum (`0..15` hex), `0x40..0x5f` punctuation, `0x80` whitespace/control (`0..32`), `0xff` DEL/non-ASCII/out-of-range |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
@@ -213,14 +213,14 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (476 `u4`s, `origin = 640`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and prefixes dispatch via a 14-`u4` prefix table (`c & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (432 `u4`s, `origin = 640`). Stage 2's 16 bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) allocated at initial `here`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`((c8 - 1) >> 2) & 7`):
 
 | Token Form | Action |
 |---|---|
+| `0`..`9` | Push single digit (`0..9`) |
 | `# ...` | Line comment until `\n` or EOF |
 | `=name` | Define `name` at current `here` |
-| `123 @name` | Bind constant `name = 123` |
-| `,name` / `,123` | Emit primitive `u4` or raw `u4` |
-| `'123` / `'name` | Emit 24-bit (`6`-`u4`) literal |
-| `:name` | Emit call to `name` (`lit` + `exec`) |
+| `1 @name` | Bind constant `name = 1` (after pushing value via `0..9` or `,1...`) |
+| `,name` / `,hex` | Emit primitive `u4` or stream raw hex `u4`s (starting with `0..9`) |
+| `:name` | Emit 16-bit call to `name` (`1 4 xxxx` + `exec`) |
 | `!name` | Execute `name` immediately (`tor exit`) |

@@ -1,58 +1,58 @@
-135601220a0111f4111b1334f241221e132ae251328b701328b741261e1339e24123ae132d8241230e1332624b4b4b1e25266e4d3d352c6d127fc4c133d4b70111f41261e133a721332670111f41261e1339e2110612d0b644b4bb4bb111f412d0b12096e1332a250111f1464746133783120fc4c4b4b4b4b13460b0744b4b6112db8b111f4129fb12196e1337825013355390014538961337834b4b105bf0134e2a8d7c966d120fc4c01331631816000000b12209041208b1220a0a80122090133513a0013316370133d431131344870111f412f6b1334f2111b133f921342170132ff31220904111b1220a0a10
+135301220a0132f334117d132a821280b1328b201328b7412096e1336a24116d1330f211fb4b118c4c1e070e08366207176d127fc4c13363b70111f130ffc4c1240b4b920132f331331e3900132f3315378406133423120fc4c4b4b4b4b13430b0744b4b6112db8b132f334116d1334225013309370122090133183a00111f412f6b1336124c1336a21337a7013309316140000b1220904116b1220a0a61131341c70132f334120ae133f021341c3132f334114d133d725014584661334234b4b107c965bf0134e2a8d6d120fc4c1220904111b1220a0a10
 # Stage 2a: 16-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at initial here)
 # Symbols: subtract equal putu emitu patch literal if then begin repeat
 #          token hash lookup register decimal scratch
-# Header u4 slots: 16=entry, 32=here, 48=state, 64=latest, 80=lastc, 96=evalv, 128=c8chars; 2048000=pad.
+# Header u4 slots: 16=entry, 32=here, 48=state, 64=latest, 80=lastc, 96=evalv, 128=c8chars; pad=here+256.
 
-=subtract ,dup ,nand '1 ,add ,add ,exit
-=equal :subtract '0 ,swap ,lt ,dup ,nand ,exit
+=subtract ,dup ,nand ,111 ,add ,add ,exit
+=equal :subtract ,110 ,swap ,lt ,dup ,nand ,exit
 
 =putu ,put ,1 ,exit
-=emitu '32 ,get ,0 ,dup '1 ,add '32 ,put ,0 ,put ,1 ,exit
+=emitu ,1220 ,get ,0 ,dup ,111 ,add ,1220 ,put ,0 ,put ,1 ,exit
 =patch ,put ,6 ,exit
-=literal '1 :emitu '6 :emitu '32 ,get ,0 ,dup '6 ,add '32 ,put ,0 ,put ,6 ,exit
-=if      '1 :emitu '6 :emitu '32 ,get ,0 ,dup '6 ,add '32 ,put ,0 '2 :emitu ,exit
-=then    '32 ,get ,0 ,swap ,put ,6 ,exit
-=begin   '32 ,get ,0 ,exit
-=repeat  ,swap '0 :literal :literal '2 :emitu :then ,exit
+=literal ,111 :emitu ,116 :emitu ,1220 ,get ,0 ,dup ,116 ,add ,1220 ,put ,0 ,put ,6 ,exit
+=if      ,111 :emitu ,116 :emitu ,1220 ,get ,0 ,dup ,116 ,add ,1220 ,put ,0 ,112 :emitu ,exit
+=then    ,1220 ,get ,0 ,swap ,put ,6 ,exit
+=begin   ,1220 ,get ,0 ,exit
+=repeat  ,swap ,110 :literal :literal ,112 :emitu :then ,exit
 
 =token
     !begin
-        '1 ,sys ,dup '80 ,put ,0
-        ,dup '63 ,shr !if ,drop '2048000 '0 ,exit !then
-        ,dup '33 ,lt !if ,drop !repeat
-    '0 ,swap
+        ,111 ,sys ,dup ,1250 ,put ,0
+        ,dup ,123f ,shr !if ,drop ,110 ,110 ,exit !then
+        ,dup ,1221 ,lt !if ,drop !repeat
+    ,1220 ,get ,0 ,13100 ,add ,dup ,tor ,swap
     !begin
-        ,tor ,dup ,fromr ,swap '2048000 ,add ,put ,2
-        '2 ,add
-        '1 ,sys ,dup '80 ,put ,0
-        ,dup '33 :subtract '223 ,lt !if !repeat
-    ,drop '2048000 ,swap '1 ,shr ,exit
+        ,tor ,dup ,fromr ,swap ,put ,2
+        ,112 ,add
+        ,111 ,sys ,dup ,1250 ,put ,0
+        ,dup ,1221 :subtract ,130df ,lt !if !repeat
+    ,drop ,fromr ,dup ,tor :subtract ,111 ,shr ,fromr ,swap ,exit
 
 =hash
-    '5381 ,swap
+    ,111 ,swap
     !begin
         ,dup !if
-            '1 :subtract ,tor
+            ,111 :subtract ,tor
             ,tor ,dup ,fromr ,swap ,get ,2
-            ,dup '64 ,swap ,lt
-            ,tor ,dup ,fromr ,swap '91 ,lt
+            ,dup ,1240 ,swap ,lt
+            ,tor ,dup ,fromr ,swap ,125b ,lt
             ,nand ,dup ,nand
-            !if '32 ,add !then
+            !if ,1220 ,add !then
             ,swap ,dup ,tor
             ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add
             ,fromr ,add ,add
-            ,swap '2 ,add ,swap
+            ,swap ,112 ,add ,swap
             ,fromr
         !repeat
     ,drop ,swap ,drop ,exit
 
 =lookup
-    :hash ,tor '64 ,get ,0
+    :hash ,tor ,1240 ,get ,0
     !begin
         ,dup !if
-            ,dup '48 ,add ,get ,0 '2 :equal ,dup ,nand !if
-                ,dup '16 ,add ,get ,0 ,fromr ,dup ,tor :equal !if
+            ,dup ,1230 ,add ,get ,0 ,112 :equal ,dup ,nand !if
+                ,dup ,1210 ,add ,get ,0 ,fromr ,dup ,tor :equal !if
                     ,fromr ,drop ,exit
                 !then
             !then
@@ -62,80 +62,81 @@
 
 =register
     :token :hash
-    '32 ,get ,0 '15 ,add '4 ,shr
+    ,1220 ,get ,0 ,120f ,add ,114 ,shr
     ,dup ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,tor
-    '4 ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add '32 ,put ,0
-    '64 ,get ,0 ,fromr ,dup ,tor ,put ,0
-    ,fromr ,dup ,tor '16 ,add ,put ,0
-    ,fromr ,dup ,tor '48 ,add ,put ,0
-    ,fromr ,dup ,tor '32 ,add ,put ,0
-    ,fromr '64 ,put ,0 ,exit
+    ,114 ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,1220 ,put ,0
+    ,1240 ,get ,0 ,fromr ,dup ,tor ,put ,0
+    ,fromr ,dup ,tor ,1210 ,add ,put ,0
+    ,fromr ,dup ,tor ,1230 ,add ,put ,0
+    ,fromr ,dup ,tor ,1220 ,add ,put ,0
+    ,fromr ,1240 ,put ,0 ,exit
 
 =decimal
-    ,dup '0 :equal !if ,drop ,drop '0 ,exit !then
-    '0 ,tor
-    ,tor ,dup ,fromr ,swap ,get ,2 '45 :equal !if
-        ,swap '2 ,add ,swap '1 :subtract
-        ,dup '0 :equal !if ,drop ,drop ,fromr ,drop '0 ,exit !then
-        ,fromr ,drop '1 ,tor
+    ,dup ,110 :equal !if ,drop ,drop ,110 ,exit !then
+    ,110 ,tor
+    ,tor ,dup ,fromr ,swap ,get ,2 ,122d :equal !if
+        ,swap ,112 ,add ,swap ,111 :subtract
+        ,dup ,110 :equal !if ,drop ,drop ,fromr ,drop ,110 ,exit !then
+        ,fromr ,drop ,111 ,tor
     !then
-    '0 ,tor
+    ,110 ,tor
     !begin
         ,dup !if
             ,tor ,dup ,fromr ,swap ,get ,2
-            ,dup ,add '128 ,add ,get ,2
-            ,dup '10 ,lt ,dup ,nand !if
-                ,drop ,drop ,drop ,fromr ,drop ,fromr ,drop '0 ,exit
+            ,dup ,add ,13080 ,add ,get ,2
+            ,dup ,120a ,lt ,dup ,nand !if
+                ,drop ,drop ,drop ,fromr ,drop ,fromr ,drop ,110 ,exit
             !then
             ,fromr ,dup ,tor
             ,dup ,add ,dup ,add ,fromr ,add ,dup ,add ,add ,tor
-            ,swap '2 ,add ,swap '1 :subtract
+            ,swap ,112 ,add ,swap ,111 :subtract
         !repeat
-    ,drop ,drop ,fromr ,fromr !if '0 ,swap :subtract !then
-    '0 ,dup ,nand ,exit
+    ,drop ,drop ,fromr ,fromr !if ,110 ,swap :subtract !then
+    ,110 ,dup ,nand ,exit
 
 =scratch
     ,tor ,dup ,fromr ,swap ,tor ,dup ,fromr ,swap :lookup ,dup !if
         ,tor ,drop ,drop ,fromr
-        ,dup '32 ,add ,get ,0
-        ,swap '48 ,add ,get ,0 '1 :equal '48 ,get ,0 '0 :equal ,dup ,nand ,swap ,dup ,nand ,nand !if
+        ,dup ,1220 ,add ,get ,0
+        ,swap ,1230 ,add ,get ,0 ,111 :equal ,1230 ,get ,0 ,110 :equal ,dup ,nand ,swap ,dup ,nand ,nand !if
             ,exec ,exit
         !then
-        ,dup '0 :equal !if :emitu ,exit !then
+        ,dup ,110 :equal !if :emitu ,exit !then
         ,dup ,get ,1
-        ,dup '9 :equal !if
-            ,swap ,dup '2 ,add ,get ,1 '0 :equal !if
-                '1 ,add ,get ,1 ,swap :emitu :emitu ,exit
+        ,dup ,1209 :equal !if
+            ,swap ,dup ,112 ,add ,get ,1 ,110 :equal !if
+                ,111 ,add ,get ,1 ,swap :emitu :emitu ,exit
             !then
-            ,swap ,drop :literal '3 :emitu ,exit
+            ,swap ,drop :literal ,113 :emitu ,exit
         !then
-        ,dup '10 :equal !if
-            ,swap ,dup '2 ,add ,get ,1 '0 :equal !if
-                '1 ,add ,get ,1 ,swap :emitu :emitu ,exit
+        ,dup ,120a :equal !if
+            ,swap ,dup ,112 ,add ,get ,1 ,110 :equal !if
+                ,111 ,add ,get ,1 ,swap :emitu :emitu ,exit
             !then
-            ,swap ,drop :literal '3 :emitu ,exit
+            ,swap ,drop :literal ,113 :emitu ,exit
         !then
-        ,tor ,dup '1 ,add ,get ,1 '0 :equal !if
-            ,fromr ,dup '2 ,swap ,lt !if ,swap ,drop :emitu ,exit !then ,tor
+        ,tor ,dup ,111 ,add ,get ,1 ,110 :equal !if
+            ,fromr ,dup ,112 ,swap ,lt !if ,swap ,drop :emitu ,exit !then ,tor
         !then
         ,fromr ,drop
-        :literal '3 :emitu ,exit
+        :literal ,113 :emitu ,exit
     !then ,drop
     ,tor ,dup ,fromr ,swap ,tor ,dup ,fromr ,swap :decimal !if
         ,tor ,drop ,drop ,fromr
-        '48 ,get ,0 !if :literal !then ,exit
+        ,1230 ,get ,0 !if :literal !then ,exit
     !then
-    ,drop ,drop '63 '2 ,sys '10 '2 ,sys '0 '48 ,put ,0 ,exit
-scratch 96
-=scratch ,put ,0 ,exit
+    ,drop ,drop ,123f ,112 ,sys ,120a ,112 ,sys ,110 ,1230 ,put ,0 ,exit
+scratch
+=scratch ,1260 ,put ,0 ,exit
 !scratch
+=scratch ,put ,0 ,exit
 scratch 0 !register put
 
-=scratch '32 ,get ,0 '15 ,add '15 ,dup ,nand ,nand ,dup ,nand '64 ,add '32 :register '1 '48 ,put ,0 ,exit
+=scratch ,1220 ,get ,0 ,120f ,add ,120f ,dup ,nand ,nand ,dup ,nand ,1240 ,add ,1220 :register ,111 ,1230 ,put ,0 ,exit
 scratch 0 !register def
-=scratch '0 :emitu '0 '64 ,get ,0 '48 ,add ,put ,0 '0 '48 ,put ,0 ,exit
+=scratch ,110 :emitu ,110 ,1240 ,get ,0 ,1230 ,add ,put ,0 ,110 ,1230 ,put ,0 ,exit
 scratch 1 !register end
-=scratch '1 '64 ,get ,0 '48 ,add ,put ,0 ,exit
+=scratch ,111 ,1240 ,get ,0 ,1230 ,add ,put ,0 ,exit
 scratch 1 !register immediate
 
 token    0 !register word
@@ -174,9 +175,9 @@ repeat   1 !register repeat
 
 =scratch
     !begin
-        :token ,dup '0 :equal !if ,drop ,drop ,exit !then
-        '96 ,get ,0 ,exec
-        '1 !if
+        :token ,dup ,110 :equal !if ,drop ,drop ,exit !then
+        ,1260 ,get ,0 ,exec
+        ,111 !if
     !repeat
 scratch 0 !register repl
 !scratch

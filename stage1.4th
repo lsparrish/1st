@@ -1,9 +1,9 @@
-# stage1.4th - Pure-Forth assembler for line 1 of 1st.4th (476-u4 Stage 1)
+# stage1.4th - Pure-Forth assembler for line 1 of 1st.4th (432-u4 Stage 1)
 # Assembles the 16-op 64-bit u4-stream Stage 1 bootstrap at origin = 640.
 # Uses two 1-seed minimal perfect hashes (h & 15):
 #   - 16 VM primitives packed into a 1-u64 `opcode-table`
 #   - 16 Stage 2 bootstrap symbols stored in a 16-u64 `symbol-table` at initial `here`
-#   - 7 single-character prefixes packed into a 14-u4 `prefix-table` (c & 7)
+#   - 6 single-character prefixes packed into a 14-u4 `prefix-table` (((c8 - 1) >> 2) & 7)
 # Usage: ./vm repl.rom < stage1.4th
 
 # Roll back all assembler definitions and scratch buffers once hex is emitted,
@@ -100,9 +100,7 @@ def bitwise-and,       nand, bitwise-not, end
 def mask,              emitlit bitwise-and, end
 def shift-left-1,      dup, add, end
 def shift-left-2,      shift-left-1, shift-left-1, end
-def shift-left-3,      shift-left-2, shift-left-1, end
 def shift-left-4,      shift-left-2, shift-left-2, end
-def times-10,          dup, shift-left-2, add, shift-left-1, end
 def read-byte,         1 emitlit syscall, end
 def get-here,          here-addr emitlit 0 get, end
 def put-here,          here-addr emitlit 0 put, end
@@ -135,11 +133,11 @@ def reset-prefix-table
     drop drop
 end
 
-# ( label char -- ) Register a prefix handler label into slot `(char & 7)`.
-def on-prefix  7 and u64s prefix-handlers add ! end
+# ( label char -- ) Register a prefix handler label into slot `((c8encode(char) - 1) >> 2) & 7`.
+def on-prefix  c8encode 1 sub 2 shr 7 and u64s prefix-handlers add ! end
 
 # ( -- ) Emit a 56-bit signed `lit` (`1 14` + 14 placeholder u4s) for the prefix table.
-# Slot 7 (`'`) sits at offset 0 (`prefix-base`), so byte 7 sign-extends from bit 55 (0) to 0x00.
+# Slot 7 (`!`) sits at offset 0 (`prefix-base`), so byte 7 sign-extends from bit 55 (0) to 0x00.
 def emit-prefix-table,
     1 emitu4 14 emitu4
     cursor prefix-table-site!
@@ -203,7 +201,7 @@ end
 def hash-token
     tor
     begin dup while
-        over getu8 fromr swap mix-char tor
+        over getu8 c8encode fromr swap mix-char tor
         swap 2 add swap 1 sub
     repeat
     drop drop fromr
@@ -267,11 +265,11 @@ end
 # --- Stage 1 bootstrap program -----------------------------------------------
 
 label main-loop        label non-whitespace   label dispatch-prefix
-label read-primitive   label read-atom        label parse-number      label number-loop      label drop-and-exit
-label read-symbol-slot label hash-symbol-slot label word-hash-loop    label lookup-symbol    label lookup-primitive
-label prefix-base      label prefix-literal   label compile-literal   label just-exit
+label read-c8          label drop-and-exit
+label read-symbol      label read-symbol-slot label hash-symbol-slot label word-hash-loop    label lookup-symbol    label lookup-primitive
+label prefix-base      label just-exit
 label prefix-define    label prefix-constant  label prefix-execute    label prefix-call      label prefix-comment
-label prefix-emit      label compile-u4
+label prefix-emit      label emit-hex-loop    label compile-u4
 label symbol-table     label stage2-origin
 
 # Place the 16-u64 symbol table immediately after Stage 1 (16-u4 aligned) and start Stage 2 after it.
@@ -290,16 +288,15 @@ opcode-seed pack-opcode-table const opcode-table
 read-names subtract equal putu emitu patch literal if then begin repeat token hash lookup register decimal scratch
 find-hash-seed const symbol-seed
 
-# Bind the 7 Stage 1 prefixes into their collision-free `(char & 7)` slots:
-#   '@'(64)->0, '!'(33)->1, ':'(58)->2, '#'(35)->3, ','(44)->4, '='(61)->5, '\''(39)->7.
+# Bind the 6 Stage 1 prefixes into their collision-free `((c8 - 1) >> 2) & 7` slots:
+#   '#'(0x42)->0, ','(0x4b)->2, ':'(0x4f)->3, '='(0x52)->4, '@'(0x55)->5, '!'(0x40)->7.
 just-exit reset-prefix-table
-prefix-constant '@ on-prefix
 prefix-execute  '! on-prefix
-prefix-call     ': on-prefix
 prefix-comment  '# on-prefix
 prefix-emit     ', on-prefix
+prefix-call     ': on-prefix
 prefix-define   '= on-prefix
-prefix-literal  '' on-prefix
+prefix-constant '@ on-prefix
 
 here@ image-base!
 0 fixup-count!
@@ -307,55 +304,45 @@ here@ image-base!
 # Reserve 16 zero-initialized u64s right after Stage 1 for the MPH symbol table.
     stage2-origin push-label, put-here,
 
-# Main reader loop: dispatch printable (>= 33), skip whitespace (0..32), halt on EOF (-1).
+# Main reader loop: dispatch printable (0..95, v>>7==0), skip whitespace (0x80), halt on EOF/invalid (0xff).
 main-loop mark
-    read-byte,
-    dup, 1 emitlit add, drop-and-exit jump-if-zero,
-    dup, '! non-whitespace jump-if-at-least,
-    drop, main-loop jump,
+    read-c8 call,
+    dup, 7 emitlit shift-right, non-whitespace jump-if-zero,
+    -128 emitlit add, main-loop jump-if-zero,
+    exit,
 
-# Push `main-loop` as a return-stack trampoline so every handler returns via bare `exit,`.
-# Partition ASCII classes: >= 97 word; 58..96 prefix; 48..57 digit; 33..47 prefix.
+# Push `main-loop` as return-stack trampoline; 0..9 -> push digit, 10..35 -> lookup-symbol, 64..95 -> dispatch-prefix.
 non-whitespace mark
     main-loop push-label, to-return,
-    dup, 'a lookup-symbol jump-if-at-least,
-    dup, ': dispatch-prefix jump-if-at-least,
-    dup, '0 parse-number jump-if-at-least,
+    dup, 9 emitlit swap, less-than, just-exit jump-if-zero,
+    dup, 6 emitlit shift-right, lookup-symbol jump-if-zero,
 
-# Dispatch 1-char prefix via 14-u4 prefix table: VM `shr` masks shift count by `& 63`,
-# so `c * 8` selects byte `(c & 7)` without masking `c` first.
+# Dispatch 1-char prefix via 14-u4 prefix table indexed by ((v - 1) >> 2) & 7.
+# Shift count (((v - 1) >> 2) & 7) * 8 = (((v - 1) << 1) & -8) & 63.
 dispatch-prefix mark
-    shift-left-3,
+    -1 emitlit add, shift-left-1, -8 mask,
     emit-prefix-table, swap, shift-right,
     127 mask,
     prefix-base push-label, add,
     to-return, exit,
 
-# ( -- value ) Read a VM primitive name or decimal u4 for `,`.
-read-primitive mark
+# ( -- v ) Read one byte, wrap EOF (-1 -> 255), and look up in c8chars (128 + 2*c = (c + 64) * 2).
+read-c8 mark
     read-byte,
-    dup, 'a lookup-primitive jump-if-at-least,
-    parse-number jump,
+    255 mask,
+    64 emitlit add, shift-left-1, 2 get, exit,
 
-# ( -- value ) Read one atom (Stage 2 symbol or decimal number) following a prefix.
-read-atom mark
-    read-byte,
-    dup, 'a lookup-symbol jump-if-at-least,
+# ( -- value ) / ( first-c8 -- value ) Read/lookup Stage 2 symbol from the 16-u64 table.
+read-symbol mark
+    read-c8 call,
+lookup-symbol mark
+    hash-symbol-slot call,
+    0 get,
+    exit,
 
-# ( first-digit -- n ) Parse unsigned decimal literal until non-digit (< '0' or > '9').
-parse-number mark
-    0 emitlit swap,
-number-loop mark
-    '0 neg emitlit add, swap,
-    times-10, add,
-    read-byte,
-    dup, '0 neg emitlit add, 9 emitlit swap, less-than, number-loop jump-if-zero,
-drop-and-exit mark
-    drop, exit,
-
-# ( -- slot ) / ( first-char -- slot ) Map Stage 2 symbol to `symbol-table + (h & 15) * 16`.
+# ( -- slot ) / ( first-c8 -- slot ) Map Stage 2 symbol to `symbol-table + (h & 15) * 16`.
 read-symbol-slot mark
-    read-byte,
+    read-c8 call,
 hash-symbol-slot mark
     symbol-seed emitlit swap,
     word-hash-loop call,
@@ -363,43 +350,23 @@ hash-symbol-slot mark
     symbol-table push-label, add,
     exit,
 
-# ( seed first-char -- hash ) Shared hash loop for both Stage 2 symbols and VM primitives.
+# ( seed first-c8 -- hash ) Shared hash loop for Stage 2 symbols and VM primitives.
 word-hash-loop mark
     to-return,
     dup, shift-left-2,
     swap, 2 emitlit shift-right,
     add, from-return, add,
-    read-byte,
-    dup, 'a neg emitlit add, 25 emitlit swap, less-than, word-hash-loop jump-if-zero,
-    drop,
-    exit,
-
-# ( first-char -- value ) Fetch Stage 2 symbol from the 16-u64 table.
-lookup-symbol mark
-    hash-symbol-slot call,
-    0 get,
-    exit,
-
-# ( first-char -- opcode ) Hash VM primitive with `opcode-seed` and decode from `opcode-table`.
-lookup-primitive mark
-    opcode-seed emitlit swap,
-    word-hash-loop call,
-    shift-left-2,
-    opcode-table emitlit swap, shift-right,
-    15 mask,
-    exit,
+    read-c8 call,
+    dup, 6 emitlit shift-right, word-hash-loop jump-if-zero,
+drop-and-exit mark
+    drop, exit,
 
 # Prefix handlers sit within `prefix-base..prefix-base+127` so every offset fits in 7 bits.
-# `'` (slot 7) is placed at offset 0 so the 14-u4 prefix literal stays non-negative.
+# `!` (slot 7) sits at offset 0 so the 14-u4 prefix literal stays non-negative.
 prefix-base mark
-# `'atom` ( -- ) Compile a 24-bit signed literal (`1 6` + 6 u4s) at `here`.
-# Adds `0x16000000` so the `1 6` header is written in a single 8-u4 `put`.
-prefix-literal mark
-    read-atom call,
-compile-literal mark
-    0x16000000 emitlit add,
-    get-here, dup, 8 emitlit add, put-here,
-    8 put,
+# `!name` ( -- ) Immediately execute the resolved symbol XT via return stack.
+prefix-execute mark
+    read-symbol call, to-return,
 just-exit mark
     exit,
 
@@ -410,24 +377,38 @@ prefix-define mark
 prefix-constant mark
     read-symbol-slot call, 0 put, exit,
 
-# `!atom` ( -- ) Immediately execute the resolved XT via return stack.
-prefix-execute mark
-    read-atom call, to-return, exit,
-
-# `:atom` ( -- ) Compile call to atom: emit 24-bit literal of XT, then tail-emit `exec` (3).
-prefix-call mark
-    prefix-literal call, 3 emitlit compile-u4 jump,
-
-# `#` prefix: consume characters until newline ('\n' = 10) or EOF (-1).
+# `#` prefix: consume raw bytes until newline ('\n' = 10) or EOF (-1).
 prefix-comment mark
     read-byte,
     dup, 10 drop-and-exit jump-if-equal,
-    1 emitlit add, just-exit jump-if-zero,
+    bitwise-not, just-exit jump-if-zero,
     prefix-comment jump,
 
-# `,atom` ( -- ) Emit raw 4-bit u4 at `here` and increment `here`.
+# `:name` ( -- ) Compile call to symbol: emit 16-bit XT literal (`1 4 xxxx`) + `exec` (`3`).
+prefix-call mark
+    read-symbol call,
+    0x140000 emitlit add,
+    get-here, dup, 6 emitlit add, put-here,
+    6 put,
+    3 emitlit compile-u4 jump,
+
+# `,name` / `,hex` ( -- ) Emit VM primitive u4 or stream raw hex u4s (starting with 0..9).
 prefix-emit mark
-    read-primitive call,
+    read-c8 call,
+    dup, 10 lookup-primitive jump-if-at-least,
+emit-hex-loop mark
+    compile-u4 call,
+    read-c8 call,
+    dup, 4 emitlit shift-right, emit-hex-loop jump-if-zero,
+    drop, exit,
+
+# ( first-c8 -- ) Hash VM primitive with `opcode-seed`, decode from `opcode-table`, fall into `compile-u4`.
+lookup-primitive mark
+    opcode-seed emitlit swap,
+    word-hash-loop call,
+    shift-left-2,
+    opcode-table emitlit swap, shift-right,
+    15 mask,
 compile-u4 mark
     get-here, dup, 1 emitlit add, put-here,
     1 put, exit,

@@ -107,7 +107,8 @@ static u64 load_stream(FILE *f) {
         unsigned char v = (i >= '0' && i <= '9') ? (unsigned char)(i - '0')
                         : (i >= 'a' && i <= 'z') ? (unsigned char)(i - 'a' + 10)
                         : (i >= 'A' && i <= 'Z') ? (unsigned char)(i - 'A' + 10)
-                        : (i >= 33 && i <= 126)  ? (unsigned char)p++ : 0xff;
+                        : (i >= 33 && i <= 126)  ? (unsigned char)p++
+                        : (i <= 32)              ? 0x80 : 0xff;
         mem[8 + (i >> 3)] |= (u64)v << ((7 - (i & 7)) * 8);
     }
     /* hex bootstrap: pack u4 hex digits into mem[40..] (origin = 640) */
