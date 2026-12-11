@@ -133,10 +133,10 @@ EOF
     printf '\n'
     cat <<'EOF'
 dyn-begin
-need-lib libm.so.6`
-need-lib libc.so.6`
-imp-sym abs`
-imp-sym syscall`
+s" libm.so.6" need-lib
+s" libc.so.6" need-lib
+s" abs"       imp-sym
+s" syscall"   imp-sym
 dyn-end
 def _abs    0 got-va 1 ccall end
 def _getpid 1 got-va 7 ccall end

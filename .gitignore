@@ -3,3 +3,4 @@ repl
 repl.rom
 *.tmp
 bad.rom
+/main.bundle

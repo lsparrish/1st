@@ -1,15 +1,13 @@
-1336013210a0111f4111b130d2241221e1302f251300c701300c741261e130842412d0b12096e1307a24b4b4b1e000968193a01106d127fc4c130d4b7012d0b0111f130913900111f1464746130b43120fc4c4b4b4b4b13260b0744b4b6112db8b111f41261e130b425001308037013210901308d3a00111f412f6b130d22111b130d42130ed7013080316140000b13210904116b13210a0a6113131ac70111f41261e13180212d0b412096e1316f212d9b41210e130d22131ac3111f1314c701453896130b434b4b105bf0134e2a8d7c966d120fc4c13210904111b13210a0a10
-# Stage 2a: 16-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 608)
-# Symbols: subtract equal putu emitu patch literal if then begin repeat
+1336013210a0111f4111b130d1241221e1302f251300c701300c741261e130842412d0b12096e1307a24b4b4b1e000968193a01106d127fc4c130d3b7012d0b0111f130913900111f1352a6130b33120fc4c4b4b4b4b13260b0744b4b6112db8b111f41261e130b325001308037013210901308d3a00111f412f6b130d12111b130d32130ec7013080316140000b13210904116b13210a0a6113131ab70111f41261e1317f212d0b412096e1316e212d9b41210e130d12131ab3111f1314b701453896130b334b4b105bf0134e2a8d7c966d120fc4c13210904111b13210a0a10
+# Stage 2a: 14-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 608)
+# Symbols: subtract equal emitu literal if then begin repeat
 #          token hash lookup register decimal scratch
 # Header u4 slots: 512=entry, 528=here, 544=state, 560=latest, 576=lastc, 592=evalv; pad=here+256.
 
 =subtract ,dup ,nand ,111 ,add ,add ,exit
 =equal :subtract ,110 ,swap ,lt ,dup ,nand ,exit
 
-=putu ,put ,1 ,exit
 =emitu ,13210 ,get ,0 ,dup ,111 ,add ,13210 ,put ,0 ,put ,1 ,exit
-=patch ,put ,6 ,exit
 =literal ,111 :emitu ,116 :emitu ,13210 ,get ,0 ,dup ,116 ,add ,13210 ,put ,0 ,put ,6 ,exit
 =if      ,111 :emitu ,116 :emitu ,13210 ,get ,0 ,dup ,116 ,add ,13210 ,put ,0 ,112 :emitu ,exit
 =then    ,13210 ,get ,0 ,swap ,put ,6 ,exit
@@ -40,8 +38,8 @@
             ,nand ,dup ,nand
             !if ,1220 ,add !then
             ,swap ,dup ,tor
-            ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add
-            ,fromr ,add ,add
+            ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add ,dup ,add
+            ,fromr :subtract ,add
             ,swap ,112 ,add ,swap
             ,fromr
         !repeat
@@ -145,8 +143,6 @@ lookup   0 !register find
 decimal  0 !register decnum
 register 0 !register reg
 emitu    0 !register emitu4
-putu     0 !register putu4
-patch    0 !register patch24
 literal  0 !register lit24
 subtract 0 !register sub
 equal    0 !register eq
@@ -166,7 +162,9 @@ repeat   1 !register repeat
 =scratch ,get ,0   ,exit   scratch 0 !register get
 =scratch ,get ,1   ,exit   scratch 0 !register getu4
 =scratch ,get ,2   ,exit   scratch 0 !register getu8
+=scratch ,put ,1   ,exit   scratch 0 !register putu4
 =scratch ,put ,2   ,exit   scratch 0 !register putu8
+=scratch ,put ,6   ,exit   scratch 0 !register patch24
 =scratch ,add      ,exit   scratch 0 !register add
 =scratch ,nand     ,exit   scratch 0 !register nand
 =scratch ,shr      ,exit   scratch 0 !register shr
@@ -402,6 +400,121 @@ def emithex
         1 sub tor dup rget 2 shl shr 15 and
         dup 9 gt 39 and add '0 add emit fromr
     repeat drop drop
+end
+
+def emitu8  dup 4 shr emitu4 emitu4 end
+def 2swap   rot tor rot fromr end
+
+def zlen    dup begin dup getu8 while 2 add repeat swap sub 1 shr end
+def z>s     dup zlen end
+def c>s     dup 16 add swap @ end
+def s>s     dup 16 sub @ end
+
+def s-type
+    begin dup while over getu8 emit swap 2 add swap 1 sub repeat
+    drop drop
+end
+
+def s-eq
+    rot over eq zeq if drop drop drop 0 exit then
+    begin dup while
+        tor over getu8 over getu8 eq zeq if fromr drop drop drop 0 exit then
+        2 add swap 2 add swap fromr 1 sub
+    repeat
+    drop drop drop -1
+end
+
+def s-chr
+    tor 0
+    begin over over gt while
+        rot dup getu8 rget eq if drop swap drop fromr drop exit then
+        2 add rot rot 1 add
+    repeat
+    drop drop drop fromr drop -1
+end
+
+def s-drop
+    over over lt if drop dup then
+    dup tor sub swap fromr 1 shl add swap
+end
+
+def s-take  over over gt if swap then drop end
+
+def s-triml
+    begin dup while
+        over getu8 33 lt zeq if exit then
+        swap 2 add swap 1 sub
+    repeat
+end
+
+def s-trimr
+    begin dup while
+        over over 1 sub 1 shl add getu8 33 lt zeq if exit then
+        1 sub
+    repeat
+end
+
+def s-trim  s-triml s-trimr end
+
+def s-split
+    tor over over rget s-chr fromr drop
+    dup 63 shr if drop over over 1 shl add 0 2swap exit then
+    tor over over rget 1 add s-drop 2swap fromr s-take
+end
+
+def s-line  10 s-split end
+
+def s-word
+    s-triml over over 0
+    begin over over gt while
+        rot dup getu8 33 lt if
+            drop swap drop tor
+            over over rget s-drop 2swap fromr s-take exit
+        then
+        2 add rot rot 1 add
+    repeat
+    drop drop drop over over 1 shl add 0 2swap
+end
+
+def s-save
+    align dup here@ ! here@ 16 add dup tor here!
+    begin dup while over getu8 emitu8 swap 2 add swap 1 sub repeat
+    drop drop 0 emitu8 fromr
+end
+
+def s"
+    state@ if 0 emitlit 1 emitu4 6 emitu4 here@ dup 6 add here! 2 emitu4 then
+    align here@ dup 16 add dup tor here! 0
+    begin key dup '" eq over 63 shr or zeq while emitu8 1 add repeat
+    drop 0 emitu8 dup rot ! fromr swap
+    state@ if rot here@ swap patch24 swap emitlit emitlit then
+end immediate
+
+def unhash
+    dup 0 tor
+    begin dup 1 gt while
+        127 udivmod swap dup 33 lt if
+            drop drop begin fromr zeq until
+            '< emit 16 emithex '> emit 32 emit exit
+        then
+        tor
+    repeat
+    1 eq if
+        drop begin fromr dup while emit repeat drop
+    else
+        begin fromr zeq until
+        '< emit 16 emithex '> emit
+    then
+    32 emit
+end
+
+def words
+    latest@
+    begin dup while
+        dup 48 add @ 2 eq zeq if dup 16 add @ unhash then
+        @
+    repeat
+    drop 10 emit
 end
 
 def save-rom

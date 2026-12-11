@@ -32,6 +32,7 @@ def u64s 4 shl end
 var image-base                  # Host `here` where Stage 1 assembly starts
 var fixup-count                 # Number of recorded forward label fixups
 var prefix-table-site           # Target u4 address of the 14-u4 prefix literal
+var name-count                  # Number of names currently loaded (<= bucket-count)
 
 # --- Image addressing and u4 emission ----------------------------------------
 
@@ -183,10 +184,11 @@ def read-name
     rot copy-bytes
 end
 
-# Read the next 16 whitespace-delimited names into `name-chars` for MPH search.
+# ( count -- ) Read `count` (<= 16) whitespace-delimited names into `name-chars` for MPH search.
 def read-names
+    name-count!
     name-chars
-    0 begin dup bucket-count lt while
+    0 begin dup name-count@ lt while
         swap over read-name swap
         1 add
     repeat
@@ -217,10 +219,10 @@ def name-bucket
     15 and
 end
 
-# ( seed -- ok ) Return -1 if `seed` maps all 16 names to distinct 4-bit buckets.
+# ( seed -- ok ) Return -1 if `seed` maps all `name-count` names to distinct 4-bit buckets.
 def seed-unique?
     tor 0
-    0 begin dup bucket-count lt while
+    0 begin dup name-count@ lt while
         1 over rget name-bucket shl
         rot over over and if drop drop drop fromr drop 0 exit then
         or swap
@@ -274,12 +276,12 @@ label prefix-define    label prefix-constant  label prefix-execute    label pref
 label prefix-emit      label emit-hex-loop    label emit-hex-u4       label compile-u4
 
 # Read the 16 VM primitive names in opcode order 0..15 (no comments on this line) and solve MPH.
-read-names exit lit zbranch exec dup drop swap tor fromr get put add nand shr lt sys
+16 read-names exit lit zbranch exec dup drop swap tor fromr get put add nand shr lt sys
 find-hash-seed const opcode-seed
 opcode-seed pack-opcode-table const opcode-table
 
-# Read the 16 Stage 2 bootstrap symbol names (no comments on this line) and solve MPH.
-read-names subtract equal putu emitu patch literal if then begin repeat token hash lookup register decimal scratch
+# Read the 14 Stage 2 bootstrap symbol names (no comments on this line) and solve MPH.
+14 read-names subtract equal emitu literal if then begin repeat token hash lookup register decimal scratch
 find-hash-seed const symbol-seed
 
 # Bind the 6 Stage 1 prefixes into their collision-free `char & 7` slots:

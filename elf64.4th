@@ -31,6 +31,8 @@ off_ds    sz_ds    add         const off_bc
 off_bc    sz_bc    add         const off_jctx
 off_jctx  sz_jctx  add         const off_jcode
 off_jcode sz_jcode add         const off_jend
+off_jcode 16 sub               const off_in
+off_jcode 8  sub               const off_argv
 
 0    const c_pos                # Context slots (u64 slots relative to ctx)
 1    const c_buf
@@ -99,7 +101,7 @@ def p2  over over eb-put swap 8 shr swap 1 add eb-put end
 def p4  4 begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
 def p8  8 begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
 
-def s0  begin key dup '` eq if drop 0 e1 exit then e1 again end
+def e-zstr  begin dup while over getu8 e1 swap 2 add swap 1 sub repeat drop drop 0 e1 end
 
 # --- Dynamic ELF64 header & import table builder ----------------------------
 def dyn-begin
@@ -107,25 +109,23 @@ def dyn-begin
     0 n_lib!  0 n_imp!  1 has_dyn!  0 o_mem!
     0 begin dup 288 lt while 0 e1 1 add repeat drop
     c_pos vget o_interp!
-    '/ e1 'l e1 'i e1 'b e1 '6 e1 '4 e1 '/ e1
-    'l e1 'd e1 '- e1 'l e1 'i e1 'n e1 'u e1 'x e1 '- e1
-    'x e1 '8 e1 '6 e1 '- e1 '6 e1 '4 e1 '. e1 's e1 'o e1 '. e1 '2 e1 0 e1
+    s" /lib64/ld-linux-x86-64.so.2" e-zstr
     c_pos vget o_interp@ sub sz_interp!
     align8
     c_pos vget o_strtab!  0 e1
 end
 
-def need-lib
+def need-lib    # ( addr len -- )
     c_pos vget o_strtab@ sub
     n_lib@ 4 shl lib_str add !
-    s0
+    e-zstr
     n_lib@ 1 add n_lib!
 end
 
-def imp-sym
+def imp-sym     # ( addr len -- )
     c_pos vget o_strtab@ sub
     n_imp@ 4 shl imp_str add !
-    s0
+    e-zstr
     n_imp@ 1 add n_imp!
 end
 
@@ -186,7 +186,31 @@ def dump-elf
 end
 
 # --- Symbolic x86-64 mini-encoder (r14 = 64-bit DS pointer) -----------------
-0 const rax   1 const rcx   2 const rdx
+0 const rax   1 const rcx   2 const rdx   7 const rdi
+def rsp-      0x4883ec 3 eb e1 end                      # sub rsp, imm8
+def rsp+      0x4883c4 3 eb e1 end                      # add rsp, imm8
+def mov-eax   0xb8 e1 e4 end                            # mov eax, imm32
+def mov-ecx   0xb9 e1 e4 end                            # mov ecx, imm32
+def mov-edx   0xba e1 e4 end                            # mov edx, imm32
+def mov-edi   0xbf e1 e4 end                            # mov edi, imm32
+def cmp-rax   0x4883f8 3 eb e1 end                      # cmp rax, imm8
+def cmp-ecx   0x83f9 2 eb e1 end                        # cmp ecx, imm8
+def rbx@32    0x8b e1 swap 3 shl 0x83 or e1 e4 end      # ( reg disp32 -- )
+def rbx!32    0x89 e1 swap 3 shl 0x83 or e1 e4 end      # ( reg disp32 -- )
+def rbx@64    0x48 e1 rbx@32 end                        # ( reg disp32 -- )
+def rbx!64    0x48 e1 rbx!32 end                        # ( reg disp32 -- )
+
+# Structured forward/backward x86-64 branches (8-bit short & 32-bit near)
+def mark8     c_pos vget end
+def back8     e1 c_pos vget 1 add sub e1 end
+def fwd8      e1 c_pos vget 0 e1 end
+def then8     c_pos vget over 1 add sub swap eb-put end
+def fwd32     0x0f e1 e1 c_pos vget 0 e4 end
+def then32    c_pos vget over 4 add sub swap p4 end
+def jb>       0x72 fwd8 end    def jae>     0x73 fwd8 end
+def jz>       0x74 fwd8 end    def jnz>     0x75 fwd8 end
+def jns>      0x79 fwd8 end    def jmp>     0xeb fwd8 end
+def jnz32>    0x85 fwd32 end   def jnz<     0x75 back8 end
 def ds-rm     0x49 e1 e1 3 shl 0x46 or e1 e1 end        # ( disp8 reg op -- )
 def ld-ds     0x8b ds-rm end                            # mov reg, [r14+disp8]
 def st-ds     0x89 ds-rm end                            # mov [r14+disp8], reg
@@ -277,19 +301,43 @@ end
 
 def x.emit
     8 ds- 0x418a06 3 eb                         # mov al, [r14]
-    0x4883ec08 4 eb 0x880424 3 eb               # sub rsp, 8; mov [rsp], al
-    0xbf e1 1 e4 0x4889e6 3 eb                  # mov edi, 1; mov rsi, rsp
-    0xba e1 1 e4 1 syscall                      # mov edx, 1; write
-    0x4883c408 4 eb                             # add rsp, 8
+    8 rsp- 0x880424 3 eb                        # mov [rsp], al
+    1 mov-edi 0x4889e6 3 eb 1 mov-edx 1 syscall # write(1, rsp, 1)
+    8 rsp+
 end
 
 def x.key
-    0x4883ec08 4 eb                             # sub rsp, 8
-    0x31c031ff 4 eb                             # xor eax, eax; xor edi, edi
-    0x4889e6 3 eb 0xba e1 1 e4 0x0f05 2 eb      # mov rsi, rsp; mov edx, 1; read
-    0x4883f801 4 eb 0x0fb60424 4 eb             # cmp rax, 1; movzx eax, byte [rsp]
-    0x48c7c2 3 eb -1 e4 0x480f45c2 4 eb         # mov rdx, -1; cmovne rax, rdx
-    0x4883c408 4 eb push-rax                    # add rsp, 8
+    8 rsp-
+    c_jit vget if
+        rdi off_in rbx@32 0x85ff 2 eb jnz>              # fd != 0 -> .read (p1)
+        rcx off_argv rbx@64 0x4885c9 3 eb jz>           # argp == 0 -> .read (p2)
+        0x488b39 3 eb 0x4883c108 4 eb                   # rdi = *rcx; rcx += 8
+        rcx off_argv rbx!64 0x4885ff 3 eb jnz>          # path != NULL -> .open
+        rdi off_argv rbx!64 jmp>                        # NULL -> clear argp, .read (p3)
+        swap then8                                      # .open:
+        0x31f631d2 4 eb 2 syscall                       # open(rdi, 0, 0)
+        0x4885c0 3 eb jns>                              # fd >= 0 -> .opened
+        1 mov-edi 60 syscall                            # exit(1) on open failure
+        then8                                           # .opened:
+        rax off_in rbx!32 0x89c7 2 eb                   # in_fd = fd; edi = fd
+        then8 then8 then8                               # .read: patch p3, p2, p1
+        0x31c0 2 eb 0x4889e6 3 eb 1 mov-edx 0x0f05 2 eb # read(edi, rsp, 1)
+        1 cmp-rax jnz>                                  # != 1 -> .eof
+        0x0fb60424 4 eb jmp>                            # eax = byte [rsp] -> .done (d1)
+        swap then8                                      # .eof:
+        rdi off_in rbx@32 0x85ff 2 eb jnz>              # file fd -> .close
+        0x48c7c0 3 eb -1 e4 jmp>                        # stdin EOF -> -1 -> .done (d2)
+        swap then8                                      # .close:
+        3 syscall                                       # close(edi)
+        0x31c0 2 eb rax off_in rbx!32                   # in_fd = 0
+        10 mov-eax                                      # synthetic '\n' between files
+        then8 then8                                     # .done: patch d2, d1
+    else
+        0x31c031ff 4 eb 0x4889e6 3 eb 1 mov-edx 0x0f05 2 eb
+        1 cmp-rax 0x0fb60424 4 eb
+        0x48c7c2 3 eb -1 e4 0x480f45c2 4 eb
+    then
+    8 rsp+ push-rax
 end
 
 # --- Dictionary lookup & intrinsic hooks ------------------------------------
@@ -511,29 +559,26 @@ def emit-stubs
     # o_sys: dynamic sys dispatcher
     cur-va c_sys vset
     pop-rax
-    0x4883f801 4 eb 0x75 e1 c_pos vget 0 e1 x.key  x.ret c_pos vget over 1 add sub swap eb-put
-    0x4883f802 4 eb 0x75 e1 c_pos vget 0 e1 x.emit x.ret c_pos vget over 1 add sub swap eb-put
+    1 cmp-rax jnz32> x.key  x.ret then32
+    2 cmp-rax jnz>   x.emit x.ret then8
     0x0f0b 2 eb
 
     # o_get: ( ecx=width, [r14-8]=addr -- [r14-8]=val )
     cur-va c_get vset
     -8 rax ld-ds
-    0x483d 2 eb va e4
-    0x72 e1 c_pos vget 0 e1
+    0x483d 2 eb va e4 jb>
     0x488b00 3 eb -8 rax st-ds x.ret
-    c_pos vget over 1 add sub swap eb-put
-    0x83f910 3 eb 0x75 e1 c_pos vget 0 e1
-    0xa80f 2 eb   0x75 e1 c_pos vget 0 e1
+    then8
+    16 cmp-ecx jnz>
+    0xa80f 2 eb jnz>
     0x48c1e804 4 eb 0x488b04c3 4 eb -8 rax st-ds x.ret
-    c_pos vget over 1 add sub swap eb-put
-    c_pos vget over 1 add sub swap eb-put
+    then8 then8
     0x4889c7 3 eb 0x31c0 2 eb 0x4189c8 3 eb
-    c_pos vget
+    mark8
     0x4889fa 3 eb 0x48c1ea04 4 eb 0x488b14d3 4 eb
     0x89f9 2 eb 0xf7d1 2 eb 0x83e10f 3 eb 0xc1e102 3 eb
     0x48d3ea 3 eb 0x83e20f 3 eb 0x48c1e004 4 eb 0x4809d0 3 eb
-    0x48ffc7 3 eb 0x41ffc8 3 eb
-    0x75 e1 c_pos vget 1 add sub e1
+    0x48ffc7 3 eb 0x41ffc8 3 eb jnz<
     -8 rax st-ds x.ret
 
     # o_put: ( ecx=width, [r14-8]=addr, [r14-16]=val -- )
@@ -541,36 +586,32 @@ def emit-stubs
     16 ds-
     8 rax ld-ds
     0 6 0x8b ds-rm
-    0x483d 2 eb va e4
-    0x72 e1 c_pos vget 0 e1
+    0x483d 2 eb va e4 jb>
     0x488930 3 eb x.ret
-    c_pos vget over 1 add sub swap eb-put
-    0x83f910 3 eb 0x75 e1 c_pos vget 0 e1
-    0xa80f 2 eb   0x75 e1 c_pos vget 0 e1
+    then8
+    16 cmp-ecx jnz>
+    0xa80f 2 eb jnz>
     c_jit vget if
-        0x483d 2 eb 0x200000 e4
-        0x73 e1 c_pos vget 0 e1
-        0x498d3c87 4 eb 0x31d2 2 eb 0xb9 e1 8 e4
-        0x488917 3 eb 0x4883c708 4 eb 0xffc9 2 eb 0x75f5 2 eb
-        c_pos vget over 1 add sub swap eb-put
+        0x483d 2 eb 0x200000 e4 jae>
+        0x498d3c87 4 eb 0x31d2 2 eb 8 mov-ecx
+        mark8 0x488917 3 eb 0x4883c708 4 eb 0xffc9 2 eb jnz<
+        then8
     then
     0x48c1e804 4 eb 0x488934c3 4 eb x.ret
-    c_pos vget over 1 add sub swap eb-put
-    c_pos vget over 1 add sub swap eb-put
+    then8 then8
     0x4889c7 3 eb 0x4189c8 3 eb
-    c_pos vget
+    mark8
     c_jit vget if
-        0x4881ff 3 eb 0x200000 e4
-        0x7308 2 eb
+        0x4881ff 3 eb 0x200000 e4 jae>
         0x41c704bf 4 eb 0 e4
+        then8
     then
     0x418d48ff 4 eb 0xc1e102 3 eb 0x4889f0 3 eb 0x48d3e8 3 eb 0x83e00f 3 eb
     0x89f9 2 eb 0xf7d1 2 eb 0x83e10f 3 eb 0xc1e102 3 eb
     0x4889fa 3 eb 0x48c1ea04 4 eb 0x4c8d0cd3 4 eb
     0x41ba 2 eb 15 e4 0x49d3e2 3 eb 0x49f7d2 3 eb 0x4d2111 3 eb
     0x48d3e0 3 eb 0x490901 3 eb
-    0x48ffc7 3 eb 0x41ffc8 3 eb
-    0x75 e1 c_pos vget 1 add sub e1
+    0x48ffc7 3 eb 0x41ffc8 3 eb jnz<
     x.ret
 end
 
@@ -593,8 +634,10 @@ def init-aot
     0xad85c07409 5 eb                           # lodsd; test eax, eax; jz +9
     0x89c1ad 3 eb 0x4189048f 4 eb 0xebf2 2 eb   # mov ecx, eax; lodsd; mov [r15+rcx*4], eax; jmp -14
 
-    # Optional JIT state copy into [rbx + off_jctx]
+    # Optional JIT state copy into [rbx + off_jctx] + save &argv[1]
     c_jit vget if
+        0x488d4424 4 eb 16 e1                   # lea rax, [rsp+16] (&argv[1])
+        rax off_argv rbx!64
         0x488d35 3 eb c_pos vget p_jit!   0 e4
         0x488dbb 3 eb off_jctx e4
         0xb9 e1       c_pos vget p_jitsz! 0 e4
