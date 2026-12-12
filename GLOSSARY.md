@@ -57,7 +57,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `0x...`, `-0x...` | `( -- n )` | 64-bit hexadecimal literal (case-insensitive) |
 | `'c` | `( -- ascii )` | 2-char character literal (e.g. `'a`, `''`, `'0`, `` '` ``) |
 | `'word` | `( -- xt )` | Prefix `'`: quote XT of `word` instead of calling/compiling it |
-| `$1`..`$f` | *(varies)* | Prefix `$`: compile/execute temp lambda in `txs` slot `1..15` (composes with suffixes) |
+| `$1`..`$f` | *(varies)* | Prefix `$`: compile/execute XT in active `cur-ring` slot `1..15` (composes with suffixes) |
 | `word@` | `( -- val )` | Suffix `@`: run/compile `word` then `get` |
 | `word!` | `( val -- )` | Suffix `!`: run/compile `word` then `put` |
 | `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (`flags = 3`) chains left-to-right |
@@ -174,11 +174,12 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `hexval` | `( c -- v )` | Decode ASCII hex digit `c` to `0..15` (case-insensitive), or `16` otherwise |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
-| `txs` | `( -- addr )` | 16-cell temp XT ring: cell `0` (`u4 0`) = focus index (`0..15`), cells `1..15` = XTs |
-| `tpush` | `( xt -- )` | Advance `txs` focus (`1..15`, wrapping `15 -> 1`) and store `xt` |
-| `tpop` | `( -- xt )` | Fetch focused `xt` and step focus back (wrapping `0 -> 15`) |
-| `tclr` | `( -- )` | Zero all 16 cells of `txs` (resetting focus to `0`) |
-| `{` / `}` | `( -- )` | Compile anonymous temp word into `txs` (`}` emits `exit` and clears `state`, immediate) |
+| `cur-ring` | `( -- addr )` | Variable holding address of the active 16-cell XT ring (cell `0` `u4 0` = focus `0..15`, cells `1..15` = XTs) |
+| `ring-push` | `( xt -- )` | Advance `cur-ring` focus (`1..15`, wrapping `15 -> 1`) and store `xt` |
+| `ring-pop` | `( -- xt )` | Fetch focused `xt` from `cur-ring` and step focus back (wrapping `0 -> 15`) |
+| `ring` | `( handler-xt -- )` (`<name>`) | Allocate & select a 16-cell ring and bind `<name>` to call `handler-xt` with the ring's address |
+| `ring0` | `( -- )` | Default ring (selects itself into `cur-ring`) |
+| `{` / `}` | `( -- xt )` | Compile anonymous function and produce its `xt` (works in interpret and compile state; immediate) |
 | `private` | `( -- L0 )` | Snapshot `latest` before private helper definitions |
 | `public` | `( -- L1 )` | Snapshot `latest` before public definitions |
 | `seal` | `( L0 L1 -- )` | Unlink dictionary entries in `(L0, L1]` while keeping their code live |

@@ -371,10 +371,10 @@ end
 #   $1 = fast-u64 guard (w == 16 && (addr & 15) == 0 -> falls through; pushes 2 jnz patches)
 #   $2 = nibble-shift: ecx = (15 - (rdi & 15)) * 4
 #   $3 = nibble-loop step: inc rdi; dec r8d; jnz <mark8>
-tclr
-{ rcx 16 cmpi32 jnz>  0xa8 e1 15 e1 jnz> }
-{ rcx rdi mov32  rcx 2 0 0xf7 r1  rcx 15 andi32  rcx 2 shli32 }
-{ rdi 0 1 0xff r1  r8 1 0 0xff r1  jnz< }
+{ cur-ring! } ring stubs
+{ rcx 16 cmpi32 jnz>  0xa8 e1 15 e1 jnz> } ring-push
+{ rcx rdi mov32  rcx 2 0 0xf7 r1  rcx 15 andi32  rcx 2 shli32 } ring-push
+{ rdi 0 1 0xff r1  r8 1 0 0xff r1  jnz< } ring-push
 
 def emit-stubs
     # o_exec / o_exr
@@ -435,7 +435,7 @@ def emit-stubs
         rax 4 1 0xd3 r1  r9 rax 1 0x09 m0                       # *r9 |= (rax << cl)
     $3  x.ret
 end
-tclr
+ring0
 
 # --- Unified ELF prologue, exports, and AOT/JIT builders --------------------
 def phdr  # ( p_type p_flags p_offset p_vaddr p_filesz p_memsz p_align idx -- )
@@ -519,9 +519,8 @@ def finish-elf  # ( memsz_extra -- )
     0 has_dyn!
 end
 
-{ off_jctx 1 shl x.lit }              tpop const _jit-ctx
-{ rax pop-reg x.drop rax 2 0 0xff r1 } tpop const _call-rax
-tclr
+{ off_jctx 1 shl x.lit }              const _jit-ctx
+{ rax pop-reg x.drop rax 2 0 0xff r1 } const _call-rax
 
 public
 

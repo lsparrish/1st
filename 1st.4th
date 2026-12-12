@@ -354,7 +354,7 @@ def suffix 3 latest get 48 add put end immediate
 def @ get end suffix
 def ! put end suffix
 
-16 4 shl alloc const txs
+var cur-ring
 
 def eval1
     over over find dup if
@@ -378,7 +378,7 @@ def eval1
         then
         over getu8 36 eq over 2 eq and if
             over 2 add getu8 hexval dup 1 sub 15 lt if
-                tor drop drop fromr 4 shl txs add get compex -1 exit
+                tor drop drop fromr 4 shl cur-ring get add get compex -1 exit
             then drop
         then
     then
@@ -398,18 +398,39 @@ end
 
 latest get 32 add get evalv put
 
-def tpush
-    txs getu4 1 add dup 16 eq if drop 1 then
-    dup txs putu4  4 shl txs add !
+def ring-push
+    cur-ring@ getu4 1 add dup 16 eq if drop 1 then
+    dup cur-ring@ putu4  4 shl cur-ring@ add !
 end
-def tpop
-    txs getu4 dup zeq if drop 15 then
-    dup 1 sub txs putu4  4 shl txs add @
+def ring-pop
+    cur-ring@ getu4 dup zeq if drop 15 then
+    dup 1 sub cur-ring@ putu4  4 shl cur-ring@ add @
 end
-def tclr     0 begin dup 16 lt while 0 over 4 shl txs add ! 1 add repeat drop end
-tclr
-def {        here tpush 1 state! end
-def }        0 emitu4 0 state! end immediate
+def ring
+    16 4 shl alloc
+    0 over putu4  dup cur-ring!
+    align here 64 add 0 reg
+    emitlit
+    emitlit 3 emitu4
+    0 emitu4
+end
+def {
+    state@ if
+        0 emitlit 1 emitu4 6 emitu4 here 6 allot 2 emitu4
+        here 1
+    else
+        here 0 1 state!
+    then
+end immediate
+def }
+    0 emitu4
+    if
+        swap here swap patch24 emitlit
+    else
+        0 state!
+    then
+end immediate
+{ cur-ring! } ring ring0
 
 def private  latest@ end
 def public   latest@ end

@@ -57,13 +57,13 @@ var pv 'inc pv! 41 pv@ exec print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 -1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
 '0 hexval print '9 hexval print 'a hexval print 'f hexval print 'A hexval print 'F hexval print 'g hexval print 32 hexval print -1 hexval print
-tclr { 10 add } { 2 mul } 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print tpop 7 swap exec print tclr
+{ cur-ring! } ring t1 { 10 add } ring-push { 2 mul } ring-push 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print ring-pop 7 swap exec print def use-anon { 10 add } exec end 5 use-anon print { swap 4 shl add @ exec } ring ops { 10 add } ring-push { 2 mul } ring-push 5 1 ops 2 ops print ring0
 private def _hid 100 add end public def pub1 _hid end def pub2 _hid 1 add end seal 5 pub1 print 5 pub2 print s" _hid" find print
 s" hi" s-type 32 emit s"   ab cd  " s-trim s-word s-type 32 emit s-trim s-type 32 emit
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 105 106 0 hi ab cd "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 hi ab cd "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
