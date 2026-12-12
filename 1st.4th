@@ -307,15 +307,28 @@ end
 def div divmod swap drop end
 def mod divmod drop end
 
-def allot dp get add dp put end
-def alloc align here swap allot end
-def var   16 alloc const end
+0 const u4   1 const u8   4 const u64   8 const page
+def align-s  1 swap shl 1 sub dup dp get add swap not and dp put end
+def allot    dp get add dp put end
+def alloc    dup align-s shl here swap allot end
+def var      1 u64 alloc const end
+def bind     align here 64 add 0 reg swap emitlit emitlit 3 emitu4 0 emitu4 end
+
+1 21 shl const heap-end
+var hi  heap-end hi put
+def talloc
+    shl 15 add 15 not and
+    hi get over lt if -1 sys then
+    hi get swap sub dup here 512 add lt if -1 sys then
+    dup hi put
+end
 
 def marker
-    here latest get
+    here latest get hi get
     align here 64 add 0 reg
+    emitlit hi     emitlit 10 emitu4 0 emitu4
     emitlit latest emitlit 10 emitu4 0 emitu4
-    emitlit dp emitlit 10 emitu4 0 emitu4
+    emitlit dp     emitlit 10 emitu4 0 emitu4
     0 emitu4
 end
 
@@ -400,20 +413,14 @@ latest get 32 add get evalv put
 
 def ring-push
     cur-ring@ getu4 1 add dup 16 eq if drop 1 then
-    dup cur-ring@ putu4  4 shl cur-ring@ add !
+    dup cur-ring@ putu4  u64 shl cur-ring@ add !
 end
 def ring-pop
     cur-ring@ getu4 dup zeq if drop 15 then
-    dup 1 sub cur-ring@ putu4  4 shl cur-ring@ add @
+    dup 1 sub cur-ring@ putu4  u64 shl cur-ring@ add @
 end
-def ring
-    16 4 shl alloc
-    0 over putu4  dup cur-ring!
-    align here 64 add 0 reg
-    emitlit
-    emitlit 3 emitu4
-    0 emitu4
-end
+def ring       1 page alloc 0 over ! dup cur-ring! swap bind end
+def with-ring  cur-ring@ tor swap cur-ring! exec fromr cur-ring! end
 def {
     state@ if
         0 emitlit 1 emitu4 6 emitu4 here 6 allot 2 emitu4
@@ -472,6 +479,10 @@ end
 
 def s-eq
     rot over eq zeq if drop drop drop 0 exit then
+    begin dup 7 gt while
+        tor over @ over @ eq zeq if fromr drop drop drop 0 exit then
+        16 add swap 16 add swap fromr 8 sub
+    repeat
     begin dup while
         tor over getu8 over getu8 eq zeq if fromr drop drop drop 0 exit then
         2 add swap 2 add swap fromr 1 sub
@@ -533,15 +544,16 @@ end
 
 def s-save
     align dup here ! 16 allot here tor
+    begin dup 7 gt while over @ here ! 16 allot swap 16 add swap 8 sub repeat
     begin dup while over getu8 emitu8 swap 2 add swap 1 sub repeat
-    drop drop 0 emitu8 fromr
+    drop drop 0 emitu8 begin here 15 and while 0 emitu4 repeat fromr
 end
 
 def s"
     state@ if 0 emitlit 'if exec then
     align here 16 allot here tor 0
     begin key dup '" eq over 63 shr or zeq while emitu8 1 add repeat
-    drop 0 emitu8 dup rot ! fromr swap
+    drop 0 emitu8 begin here 15 and while 0 emitu4 repeat dup rot ! fromr swap
     state@ if rot 'then exec swap emitlit emitlit then
 end immediate
 

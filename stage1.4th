@@ -20,19 +20,20 @@ marker -stage1
 608  const symtab-addr          # 16-u64 MPH symbol table (u4 608..863)
 864  const stage2-addr          # Stage 2 start (u4 864, u64 #54)
 
-def u64s 4 shl end
+def tvar   1 u64 talloc const end
+def t-arr  u64 talloc { swap u64 shl add } bind end
 
-64   u64s alloc const fixup-sites     # Target u4 address of each 3-u4 forward reference
-64   u64s alloc const fixup-labels    # Label variable pointer for each forward reference
-512  alloc const name-chars           # Packed ASCII bytes of the current 16-name set
-16   u64s alloc const name-starts     # Start u4 address in name-chars for name i
-16   u64s alloc const name-lengths    # Character length of name i
-8    u64s alloc const prefix-handlers # Maps prefix slot (char & 7) -> handler label variable
+64  t-arr fixup-sites                 # Target u4 address of each 3-u4 forward reference
+64  t-arr fixup-labels                # Label variable pointer for each forward reference
+256 u8 talloc const name-chars        # Packed ASCII bytes of the current 16-name set
+16  t-arr name-starts                 # Start u4 address in name-chars for name i
+16  t-arr name-lengths                # Character length of name i
+8   t-arr prefix-handlers             # Maps prefix slot (char & 7) -> handler label variable
 
-var image-base                  # Host `here` where Stage 1 assembly starts
-var fixup-count                 # Number of recorded forward label fixups
-var prefix-table-site           # Target u4 address of the 14-u4 prefix literal
-var name-count                  # Number of names currently loaded (<= bucket-count)
+tvar image-base                 # Host `here` where Stage 1 assembly starts
+tvar fixup-count                # Number of recorded forward label fixups
+tvar prefix-table-site          # Target u4 address of the 14-u4 prefix literal
+tvar name-count                 # Number of names currently loaded (<= bucket-count)
 
 # --- Image addressing and u4 emission ----------------------------------------
 
@@ -59,7 +60,7 @@ end
 # --- Labels, fixups, and target VM instruction DSL ---------------------------
 
 # ( -- ) Allocate a target label variable (`label <name>`).
-def label           var end
+def label           tvar end
 
 # ( label -- ) Bind a label variable to the current `cursor`.
 def mark            cursor swap ! end
@@ -68,8 +69,8 @@ def mark            cursor swap ! end
 # Fixed 3 u4s cover addresses 0..2047 so branch sizes stay fixed before resolution.
 def push-label,
     1 emitu4 3 emitu4
-    fixup-count@ u64s fixup-labels add !
-    cursor fixup-count@ u64s fixup-sites add !
+    fixup-count@ fixup-labels!
+    cursor fixup-count@ fixup-sites!
     fixup-count@ 1 add fixup-count!
     3 emit-zeros
 end
@@ -79,19 +80,10 @@ def jump-if-zero,   push-label, 2 emitu4 end
 def call,           push-label, 3 emitu4 end
 
 # Target VM primitive opcode emitters (trailing comma marks target emission).
-def exit,           0  emitu4 end
-def dup,            4  emitu4 end
-def drop,           5  emitu4 end
-def swap,           6  emitu4 end
-def to-return,      7  emitu4 end
-def from-return,    8  emitu4 end
-def get,            9  emitu4 emitu4 end
-def put,            10 emitu4 emitu4 end
-def add,            11 emitu4 end
-def nand,           12 emitu4 end
-def shift-right,    13 emitu4 end
-def less-than,      14 emitu4 end
-def syscall,        15 emitu4 end
+def op,   'emitu4 bind end
+def opw,  { emitu4 emitu4 } bind end
+0 op, exit,  4 op, dup,  5 op, drop,  6 op, swap,  7 op, to-return,  8 op, from-return,
+9 opw, get,  10 opw, put,  11 op, add,  12 op, nand,  13 op, shift-right,  14 op, less-than,  15 op, syscall,
 
 # Zero-cost target macros expanding to minimal 4-bit opcode sequences.
 # Unconditional `jump,` uses `tor exit` (saves a literal vs `0 lit target zbranch`).
@@ -110,9 +102,9 @@ def put-here,          here-addr emitlit 0 put, end
 
 # ( index -- ) Patch recorded 3-u4 forward/backward reference `index` with its target PC.
 def patch-fixup
-    dup u64s fixup-labels add @ @
+    dup fixup-labels@@
     12
-    rot u64s fixup-sites add @
+    rot fixup-sites@
     write-u4s
 end
 
@@ -130,14 +122,14 @@ end
 # ( default-label -- ) Point every prefix slot (0..7) at `default-label`.
 def reset-prefix-table
     0 begin dup prefix-slots lt while
-        over over u64s prefix-handlers add !
+        over over prefix-handlers!
         1 add
     repeat
     drop drop
 end
 
 # ( label char -- ) Register a prefix handler label into slot `char & 7`.
-def on-prefix  7 and u64s prefix-handlers add ! end
+def on-prefix  7 and prefix-handlers! end
 
 # ( -- ) Emit a 56-bit signed `lit` (`1 14` + 14 placeholder u4s) for the prefix table.
 # Slot 7 sits at offset 0 (`prefix-base`), so byte 7 sign-extends from bit 55 (0) to 0x00.
@@ -149,10 +141,10 @@ end
 
 # ( base -- ) Pack prefix handler offsets (< 128 u4s from `base`) into `prefix-table-site`.
 def resolve-prefix-table
-    7 u64s prefix-handlers add @ @ over eq zeq if -1 sys then
+    7 prefix-handlers@@ over eq zeq if -1 sys then
     tor 0
     0 begin dup 7 lt while
-        dup u64s prefix-handlers add @ @ rget sub
+        dup prefix-handlers@@ rget sub
         dup 128 lt zeq if -1 sys then
         over 3 shl shl
         rot or swap
@@ -178,9 +170,9 @@ end
 # ( dst index -- dst' ) Read one name into `name-chars` at `dst` and record its span.
 def read-name
     tor
-    dup rget u64s name-starts add !
+    dup rget name-starts!
     word
-    dup fromr u64s name-lengths add !
+    dup fromr name-lengths!
     rot copy-bytes
 end
 
@@ -213,8 +205,8 @@ end
 
 # ( index seed -- bucket ) Compute 4-bit MPH bucket `(hash & 15)` for name `index`.
 def name-bucket
-    over u64s name-starts add @
-    rot  u64s name-lengths add @
+    over name-starts@
+    rot  name-lengths@
     rot  hash-token
     15 and
 end

@@ -50,7 +50,7 @@ var pa var pb pa pb! 42 pb@! pb@@ print
 'dup@ 'dup get eq print
 var pv 'inc pv! 41 pv@ exec print
 6 7 mul print -6 7 mul print 23 5 divmod print print 1 32 shl 31 shr print 12 10 xor print
-32 alloc const nb nb 15 and print 0 nb ! 0 nb 16 add !
+2 u64 alloc const nb nb 15 and print 0 nb ! 0 nb 16 add !
 0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
 0xAB nb 3 add putu8 nb 3 add getu8 print
 0xC nb 7 add putu4 nb 7 add getu4 print
@@ -60,16 +60,24 @@ var pv 'inc pv! 41 pv@ exec print
 { cur-ring! } ring t1 { 10 add } ring-push { 2 mul } ring-push 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print ring-pop 7 swap exec print def use-anon { 10 add } exec end 5 use-anon print { swap 4 shl add @ exec } ring ops { 10 add } ring-push { 2 mul } ring-push 5 1 ops 2 ops print ring0
 private def _hid 100 add end public def pub1 _hid end def pub2 _hid 1 add end seal 5 pub1 print 5 pub2 print s" _hid" find print
 s" hi" s-type 32 emit s"   ab cd  " s-trim s-word s-type 32 emit s-trim s-type 32 emit
+s" 0123456789abcdef" s" 0123456789abcdef" s-eq print s" 0123456789abcdef" s" 0123456789abcdee" s-eq print
+s" 0123456789abcdef" 1 s-drop s-save s>s s" 123456789abcdef" s-eq print
+marker -ta hi@ 4 u64 talloc 15 and print hi@ sub print -ta hi@ heap-end eq print
+10 { add } bind +10  32 +10 print
+16 { cur-ring@ add } bind r_x  32 { cur-ring@ add @ exec } bind r_op
+{ } ring rA 10 ring-push { r_x@ 10 add r_x! } ring-push
+{ } ring rB 3 ring-push { r_x@ 2 mul r_x! } ring-push
+rA { r_op r_op r_x@ } with-ring print  rB { r_op r_op r_x@ } with-ring print  ring0
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 hi ab cd "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 hi ab cd -1 0 -1 0 64 -1 42 30 12 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
 fi
 vm_nib=$(./vm repl.rom <<'EOF'
-32 alloc const nb nb 15 and print 0 nb ! 0 nb 16 add !
+2 u64 alloc const nb nb 15 and print 0 nb ! 0 nb 16 add !
 0xDEADBEEF12345678 nb 13 add ! nb 13 add @ 0xDEADBEEF12345678 eq print
 0xAB nb 3 add putu8 nb 3 add getu8 print
 0xC nb 7 add putu4 nb 7 add getu4 print
@@ -198,6 +206,10 @@ if printf 'drop\n' | ./vm repl.rom 2>/dev/null; then
 fi
 if printf '1 0 div\n' | ./vm repl.rom 2>/dev/null; then
     echo "FAIL: division by zero should exit non-zero" >&2
+    exit 1
+fi
+if printf '131072 u64 talloc\n' | ./vm repl.rom 2>/dev/null; then
+    echo "FAIL: talloc overflow should exit non-zero" >&2
     exit 1
 fi
 if ./vm repl.rom extra.4th 2>/dev/null; then

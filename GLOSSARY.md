@@ -94,13 +94,19 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
 | `emitu8` | `( b -- )` | Emit `u8` `b` as two `u4`s at `here` |
 | `here` | `( -- addr )` | Return current dictionary pointer (`dp@`) |
+| `u4`, `u8`, `u64`, `page` | `( -- shift )` | Shift constants (`0`, `1`, `4`, `8`) for `1`, `2`, `16`, `256` `u4`s |
 | `align` | `( -- )` | Round `dp` up to next 16-`u4` (`u64`) boundary |
+| `align-s` | `( shift -- )` | Round `dp` up to next `(1 << shift)`-`u4` boundary |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
 | `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`a 6`) at `addr` with `target` |
 | `allot` | `( nu4 -- )` | Advance `dp` by `nu4` `u4`s |
-| `alloc` | `( nu4 -- addr )` | Align `dp`, reserve `nu4` `u4`s, and return base address |
+| `alloc` | `( count shift -- addr )` | Align `dp` to `1 << shift`, reserve `count << shift` `u4`s, return base address |
+| `heap-end` | `( -- 2097152 )` | Upper bound of VM heap in `u4`s (`HEAP_U4`) |
+| `hi` | `( -- addr )` | Variable holding top-down transient `u64` arena pointer (starts at `heap-end`) |
+| `talloc` | `( count shift -- addr )` | Allocate `u64`-aligned scratch top-down from `hi` (rolled back by `marker`) |
 | `var` | `( -- )` (`<name>`) | Allocate 1 `u64` (16 `u4`s) and define a word pushing its `u4` address |
 | `const` | `( val -- )` (`<name>`) | Define a word pushing constant `val` |
+| `bind` | `( data xt -- )` (`<name>`) | Define `<name>` to push `data` and call `xt` (`create`/`does>`) |
 
 ---
 
@@ -173,11 +179,12 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `hexval` | `( c -- v )` | Decode ASCII hex digit `c` to `0..15` (case-insensitive), or `16` otherwise |
-| `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here` and `latest` back to before `<name>` |
+| `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here`, `latest`, and `hi` back to before `<name>` |
 | `cur-ring` | `( -- addr )` | Variable holding address of the active 16-cell XT ring (cell `0` `u4 0` = focus `0..15`, cells `1..15` = XTs) |
 | `ring-push` | `( xt -- )` | Advance `cur-ring` focus (`1..15`, wrapping `15 -> 1`) and store `xt` |
 | `ring-pop` | `( -- xt )` | Fetch focused `xt` from `cur-ring` and step focus back (wrapping `0 -> 15`) |
-| `ring` | `( handler-xt -- )` (`<name>`) | Allocate & select a 16-cell ring and bind `<name>` to call `handler-xt` with the ring's address |
+| `ring` | `( handler-xt -- )` (`<name>`) | Allocate (page-aligned) & select a 16-cell ring and bind `<name>` to call `handler-xt` with its address |
+| `with-ring` | `( addr xt -- )` | Execute `xt` with `cur-ring` dynamically bound to `addr`, restoring previous `cur-ring` on return |
 | `ring0` | `( -- )` | Default ring (selects itself into `cur-ring`) |
 | `{` / `}` | `( -- xt )` | Compile anonymous function and produce its `xt` (works in interpret and compile state; immediate) |
 | `private` | `( -- L0 )` | Snapshot `latest` before private helper definitions |
@@ -209,7 +216,7 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 
 ## 9b. Strings ([1st.4th](1st.4th))
 
-Strings are `( addr len )` spans of packed `u8` bytes (`2` `u4`s per byte). Stored strings (`s"` and `s-save`) are length-prefixed (`u64` at `addr - 16`) and NUL-terminated.
+Strings are `( addr len )` spans of packed `u8` bytes (`2` `u4`s per byte). Stored strings (`s"` and `s-save`) are `u64`-aligned, length-prefixed (`u64` at `addr - 16`), NUL-terminated, and zero-padded to a `u64` boundary; `s-eq` and `s-save` process 8 bytes per `u64` before any byte tail.
 
 | Word | Stack Effect | Description |
 |---|---|---|
