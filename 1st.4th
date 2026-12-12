@@ -1,8 +1,8 @@
-1336013210a0111f4111b130d3241221e1302f251300c701300c741261e130842412d0b12096e1307a24b4b4b1e000968193a01106d127fc4c130d5b7012d0b0111f130913900111f15134786130b53120fc4c4b4b4b4b13260b0744b4b6112db8b111f41261e130b525001308037013210901308d3a00111f412f6b130d32111b130d52130ee7013080316140000b13210904116b13210a0a6113131ad70111f41261e13181212d0b412096e13170212d9b41210e130d32131ad3111f1314d701453896130b534b4b105bf0134e2a8d7c966d120fc4c13210904111b13210a0a10
-# Stage 2a: 15-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 608)
+1340013210a0111f4111b130d2241221e1302f251300c701300c741261e130842412d0b12096e1307a24b4b4b1e000968193a01106d127fc4c130d4b7012d0b0111f130913900111f15134786130b43120fc4c1230b4b4b4b4b0744b4b6112db8b111f41261e130b425001308037013210901308d3a00111f412f6b130d22111b130d42130ed7013080316140000b13210904116b13210a0a6113131ac70111f41261e13180212d0b412096e1316f212d9b41210e130d22131ac3111f1314c701453896130b434b4b105bf0134e2a8d7c966d120fc4c13210904111b13210a0a10
+# Stage 2a: 15-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 768, page 3)
 # Symbols: subtract equal over emitu literal if then begin repeat
 #          token hash lookup register decimal scratch
-# Header u4 slots: 512=entry, 528=dp, 544=state, 560=latest, 576=lastc, 592=evalv; pad=here+256.
+# Page 2 header slots: 512=entry, 528=dp, 544=state, 560=latest, 576=lastc, 592=evalv, 608=hi, 624=this, 640=vtop.
 
 =subtract ,dup ,nand ,111 ,add ,add ,exit
 =equal    :subtract ,110 ,swap ,lt ,dup ,nand ,exit
@@ -252,6 +252,9 @@ def here  dp get end
 560 const latest
 576 const lastc
 592 const evalv
+608 const hi
+624 const this
+640 const vtop
 
 def recurse latest get 32 add get emitlit 3 emitu4 end immediate
 
@@ -307,7 +310,7 @@ end
 def div divmod swap drop end
 def mod divmod drop end
 
-0 const u4   1 const u8   4 const u64   8 const page
+0 const u4   1 const u8   4 const u64   6 const tri   7 const oct   8 const page
 def align-s  1 swap shl 1 sub dup dp get add swap not and dp put end
 def allot    dp get add dp put end
 def alloc    dup align-s shl here swap allot end
@@ -315,11 +318,12 @@ def var      1 u64 alloc const end
 def bind     align here 64 add 0 reg swap emitlit emitlit 3 emitu4 0 emitu4 end
 
 1 21 shl const heap-end
-var hi  heap-end hi put
+heap-end hi put
 def talloc
-    shl 15 add 15 not and
+    dup tor shl 15 add 15 not and
     hi get over lt if -1 sys then
-    hi get swap sub dup here 512 add lt if -1 sys then
+    hi get swap sub 1 fromr shl 1 sub not and
+    dup here 512 add lt if -1 sys then
     dup hi put
 end
 
@@ -367,16 +371,44 @@ def suffix 3 latest get 48 add put end immediate
 def @ get end suffix
 def ! put end suffix
 
-var cur-ring
+0 vtop put
+
+def find-in
+    swap tor
+    begin dup while
+        dup 48 add get 2 eq zeq if
+            dup 16 add get rget eq if fromr drop exit then
+        then
+        get
+    repeat
+    fromr drop
+end
+
+def sfind
+    hash tor vtop get
+    begin dup while
+        dup getu4 1 eq if
+            dup vtop get eq if latest get else dup 16 or get then
+        else dup 16 or get then
+        rget swap find-in dup if swap drop fromr drop exit then drop
+        dup getu4 1 eq if
+            dup 48 or get zeq if
+                32 or get rget swap find-in fromr drop exit
+            then
+        then
+        48 or get
+    repeat drop
+    fromr latest get find-in
+end
 
 def eval1
-    over over find dup if
+    over over sfind dup if
         tor drop drop fromr
         dup 32 add get
         swap 48 add get 1 eq if exec else compex then -1 exit
     then drop
     dup 1 gt if
-        over over 1 shl add 2 sub 1 find dup if
+        over over 1 shl add 2 sub 1 sfind dup if
             dup 48 add get 3 eq if
                 32 add get tor 1 sub recurse
                 if fromr compex -1 exit then
@@ -384,14 +416,14 @@ def eval1
             then
         then drop
         over getu8 39 eq if
-            swap 2 add swap 1 sub find dup if
+            swap 2 add swap 1 sub sfind dup if
                 32 add get state get if emitlit then -1 exit
             then drop
             63 emit 10 emit 0 state put 0 exit
         then
         over getu8 36 eq over 2 eq and if
             over 2 add getu8 hexval dup 1 sub 15 lt if
-                tor drop drop fromr 4 shl cur-ring get add get compex -1 exit
+                tor drop drop fromr u64 shl this get or get compex -1 exit
             then drop
         then
     then
@@ -411,16 +443,21 @@ end
 
 latest get 32 add get evalv put
 
-def ring-push
-    cur-ring@ getu4 1 add dup 16 eq if drop 1 then
-    dup cur-ring@ putu4  u64 shl cur-ring@ add !
+def node-init  0 over ! swap over 1 add putu4 end
+def node       dup 1 swap alloc  node-init end
+def tnode      dup 1 swap talloc node-init end
+def node-cap   1 add getu4 u64 sub 1 swap shl end
+def node-push
+    this@ getu4 1 add dup this@ node-cap eq if drop 1 then
+    dup this@ putu4  u64 shl this@ or !
 end
-def ring-pop
-    cur-ring@ getu4 dup zeq if drop 15 then
-    dup 1 sub cur-ring@ putu4  u64 shl cur-ring@ add @
+def node-pop
+    this@ getu4 dup zeq if drop this@ node-cap 1 sub then
+    dup 1 sub this@ putu4  u64 shl this@ or @
 end
-def ring       1 page alloc 0 over ! dup cur-ring! swap bind end
-def with-ring  cur-ring@ tor swap cur-ring! exec fromr cur-ring! end
+def node:      swap node swap bind end
+def with       this@ tor swap this! exec fromr this! end
+def slot       u64 shl this@ or end
 def {
     state@ if
         0 emitlit 1 emitu4 6 emitu4 here 6 allot 2 emitu4
@@ -437,16 +474,32 @@ def }
         0 state!
     then
 end immediate
-{ cur-ring! } ring ring0
+def field      u64 shl { this@ or } bind end
+def method     u64 shl { this@ or @ exec } bind end
+def branch
+    tri node tor
+    rget 48 or !  rget 32 or !  rget 16 or !
+    fromr { tor rget 16 or @ exec if 32 else 48 then fromr or @ exec } bind
+end
+page 768 node-init { this! } bind node0  node0
 
-def private  latest@ end
-def public   latest@ end
-def seal
-    over over eq if drop drop exit then
-    latest@ over eq if drop latest! exit then
-    tor latest@
-    begin dup @ rget eq zeq while @ repeat
-    fromr drop !
+def v-enter
+    vtop@ dup if dup getu4 1 eq if latest@ over 16 or ! then then drop
+    vtop@ over 48 or !  dup vtop!
+    state@ if 2 over putu4 else latest@ over 32 or ! dup 16 or @ latest! 1 over putu4 then
+    @ dup 0x1fffff and swap 21 shr 255 and over 64 add add swap 32 add !
+end
+def v-leave
+    dup getu4 1 eq if latest@ over 16 or ! dup 32 or @ latest! then
+    dup 48 or @ vtop!  0 over putu4
+    @ 0x1fffff and dup 64 add swap 32 add !
+end
+def vocab
+    tri node  0 over 16 or !  0 over 32 or !  0 over 48 or !
+    align here 64 add 1 reg
+    dup emitlit 'v-enter emitlit 3 emitu4 0 emitu4
+    here latest@ 64 add sub 21 shl latest@ or over @ or over !
+    emitlit 'v-leave emitlit 3 emitu4 0 emitu4
 end
 
 def print

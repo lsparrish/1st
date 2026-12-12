@@ -2,7 +2,7 @@
 # Assembles the 16-op 64-bit u4-stream Stage 1 bootstrap at origin = 0.
 # Uses two 1-seed minimal perfect hashes (h & 15):
 #   - 16 VM primitives packed into a 1-u64 `opcode-table`
-#   - 16 Stage 2 bootstrap symbols stored in a 16-u64 `symbol-table` at u4 608
+#   - 16 Stage 2 bootstrap symbols stored in a 16-u64 `symbol-table` at u4 768 (page 3)
 #   - 6 single-character prefixes packed into a 14-u4 `prefix-table` (char & 7)
 # Usage: ./vm repl.rom < stage1.4th
 
@@ -17,8 +17,8 @@ marker -stage1
 8    const prefix-slots         # Prefix dispatch table slots (indexed by char & 7)
 14   const prefix-u4s           # Width of packed 56-bit prefix offset table in u4s
 528  const here-addr            # Header u4 address holding `here` (u64 #33)
-608  const symtab-addr          # 16-u64 MPH symbol table (u4 608..863)
-864  const stage2-addr          # Stage 2 start (u4 864, u64 #54)
+768  const symtab-addr          # 16-u64 MPH symbol table (page 3: u4 768..1023)
+1024 const stage2-addr          # Stage 2 start (page 4: u4 1024, u64 #64)
 
 def tvar   1 u64 talloc const end
 def t-arr  u64 talloc { swap u64 shl add } bind end
@@ -246,13 +246,10 @@ end
 
 # --- Hexadecimal output ------------------------------------------------------
 
-# ( u4 -- ) Print `0..15` as lowercase hex ASCII (`0..9`, `a..f`).
-def print-hex-u4  dup 9 gt 39 and add '0 add emit end
-
 # Print the assembled Stage 1 u4 stream starting at `image-base` as a single hex line.
 def print-hex-image
     image-base@ begin dup here lt while
-        dup getu4 print-hex-u4
+        dup getu4 1 emithex
         1 add
     repeat
     drop 10 emit
@@ -291,7 +288,7 @@ def check-size cursor 513 lt zeq if -1 sys then end
 here image-base!
 0 fixup-count!
 
-# Initialize `here` to Stage 2 start (864, right after header + 16-u64 symbol-table).
+# Initialize `here` to Stage 2 start (1024, page 4, right after page 2 header + page 3 symbol-table).
     stage2-addr emitlit put-here,
 
 # Main reader loop: dispatch printable (>= '!'), skip whitespace (0..32), halt on EOF (-1).
@@ -331,8 +328,7 @@ read-symbol-slot mark
 hash-symbol-slot mark
     symbol-seed emitlit swap,
     word-hash-loop call,
-    15 mask, shift-left-4,
-    symtab-addr emitlit add,
+    15 mask, symtab-addr 4 shr emitlit add, shift-left-4,
     exit,
 
 # ( seed first-char -- hash ) Shared hash loop for Stage 2 symbols and VM primitives.

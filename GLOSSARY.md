@@ -33,7 +33,7 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 2. System & Header Slots ([1st.4th](1st.4th))
 
-Constants returning fixed `u4` addresses in `mem[32..37]` (above the `0..511` bootloader zone):
+Constants returning fixed `u4` addresses in page 2 (`mem[32..47]`, `512..767`, above the `0..511` bootloader zone):
 
 | Word | Stack Effect | Addr | Description |
 |---|---|---|---|
@@ -43,6 +43,9 @@ Constants returning fixed `u4` addresses in `mem[32..37]` (above the `0..511` bo
 | `latest` | `( -- 560 )` | `560` | `u4` address of newest dictionary entry |
 | `lastc` | `( -- 576 )` | `576` | Last character code read by `word` |
 | `evalv` | `( -- 592 )` | `592` | XT of active token evaluator (`eval2`) |
+| `hi` | `( -- 608 )` | `608` | Top-down transient scratch arena pointer (starts at `heap-end`) |
+| `this` | `( -- 624 )` | `624` | Active aligned node pointer (`u4 0` = focus, `u4 1` = shift `6`/`7`/`8`, bits `0..55` = free header) |
+| `vtop` | `( -- 640 )` | `640` | Head of active scoped vocabulary stack (`0` = root only) |
 
 ---
 
@@ -57,7 +60,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `0x...`, `-0x...` | `( -- n )` | 64-bit hexadecimal literal (case-insensitive) |
 | `'c` | `( -- ascii )` | 2-char character literal (e.g. `'a`, `''`, `'0`, `` '` ``) |
 | `'word` | `( -- xt )` | Prefix `'`: quote XT of `word` instead of calling/compiling it |
-| `$1`..`$f` | *(varies)* | Prefix `$`: compile/execute XT in active `cur-ring` slot `1..15` (composes with suffixes) |
+| `$1`..`$f` | *(varies)* | Prefix `$`: compile/execute XT in active `this` node slot `1..15` (composes with suffixes) |
 | `word@` | `( -- val )` | Suffix `@`: run/compile `word` then `get` |
 | `word!` | `( val -- )` | Suffix `!`: run/compile `word` then `put` |
 | `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (`flags = 3`) chains left-to-right |
@@ -94,7 +97,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
 | `emitu8` | `( b -- )` | Emit `u8` `b` as two `u4`s at `here` |
 | `here` | `( -- addr )` | Return current dictionary pointer (`dp@`) |
-| `u4`, `u8`, `u64`, `page` | `( -- shift )` | Shift constants (`0`, `1`, `4`, `8`) for `1`, `2`, `16`, `256` `u4`s |
+| `u4`, `u8`, `u64`, `tri`, `oct`, `page` | `( -- shift )` | Shift constants (`0`, `1`, `4`, `6`, `7`, `8`) for `1`, `2`, `16`, `64`, `128`, `256` `u4`s |
 | `align` | `( -- )` | Round `dp` up to next 16-`u4` (`u64`) boundary |
 | `align-s` | `( shift -- )` | Round `dp` up to next `(1 << shift)`-`u4` boundary |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
@@ -102,8 +105,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `allot` | `( nu4 -- )` | Advance `dp` by `nu4` `u4`s |
 | `alloc` | `( count shift -- addr )` | Align `dp` to `1 << shift`, reserve `count << shift` `u4`s, return base address |
 | `heap-end` | `( -- 2097152 )` | Upper bound of VM heap in `u4`s (`HEAP_U4`) |
-| `hi` | `( -- addr )` | Variable holding top-down transient `u64` arena pointer (starts at `heap-end`) |
-| `talloc` | `( count shift -- addr )` | Allocate `u64`-aligned scratch top-down from `hi` (rolled back by `marker`) |
+| `talloc` | `( count shift -- addr )` | Allocate `(1 << shift)`-aligned (`>= u64`) scratch top-down from `hi` (rolled back by `marker`) |
 | `var` | `( -- )` (`<name>`) | Allocate 1 `u64` (16 `u4`s) and define a word pushing its `u4` address |
 | `const` | `( val -- )` (`<name>`) | Define a word pushing constant `val` |
 | `bind` | `( data xt -- )` (`<name>`) | Define `<name>` to push `data` and call `xt` (`create`/`does>`) |
@@ -180,20 +182,23 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `hexval` | `( c -- v )` | Decode ASCII hex digit `c` to `0..15` (case-insensitive), or `16` otherwise |
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here`, `latest`, and `hi` back to before `<name>` |
-| `cur-ring` | `( -- addr )` | Variable holding address of the active 16-cell XT ring (cell `0` `u4 0` = focus `0..15`, cells `1..15` = XTs) |
-| `ring-push` | `( xt -- )` | Advance `cur-ring` focus (`1..15`, wrapping `15 -> 1`) and store `xt` |
-| `ring-pop` | `( -- xt )` | Fetch focused `xt` from `cur-ring` and step focus back (wrapping `0 -> 15`) |
-| `ring` | `( handler-xt -- )` (`<name>`) | Allocate (page-aligned) & select a 16-cell ring and bind `<name>` to call `handler-xt` with its address |
-| `with-ring` | `( addr xt -- )` | Execute `xt` with `cur-ring` dynamically bound to `addr`, restoring previous `cur-ring` on return |
-| `ring0` | `( -- )` | Default ring (selects itself into `cur-ring`) |
+| `find-in` | `( hash list -- entry \| 0 )` | Search dictionary chain `list` for `hash`, skipping hidden (`flags == 2`) entries |
+| `sfind` | `( addr len -- entry \| 0 )` | Scoped lookup across `vtop` vocabularies and `latest` (used by `eval1`) |
+| `node` / `tnode` | `( shift -- addr )` | Allocate persistent (`alloc`) or transient (`talloc`) `(1 << shift)`-aligned node (`tri`=3, `oct`=7, `page`=15 slots) |
+| `node-cap` | `( addr -- cap )` | Return cell capacity (`4`, `8`, or `16`) encoded in node header `u4 1` |
+| `node-push` / `node-pop` | `( x -- )` / `( -- x )` | Push or pop a slot in `this` using `node-cap` wraparound (`1..cap-1`) |
+| `node:` | `( shift xt -- )` (`<name>`) | Allocate a persistent `shift`-sized node and bind `<name>` to call `xt` with its address |
+| `with` | `( addr xt -- )` | Execute `xt` with `this` dynamically bound to `addr`, restoring previous `this` on return |
+| `slot` | `( i -- addr )` | Return address of slot `i` in `this` (`this@ | (i << 4)`) |
+| `field` / `method` | `( i -- )` (`<name>`) | Define `<name>` to address (`field`) or invoke (`method`) slot `i` of `this` |
+| `branch` | `( cond-xt then-xt else-xt -- )` (`<name>`) | Build a `tri` (`u2` 4-cell) `if/then/else` node bound to `<name>` |
+| `node0` | `( -- )` | Default 16-cell root node (reuses page 3 at `768`; selects itself into `this`) |
 | `{` / `}` | `( -- xt )` | Compile anonymous function and produce its `xt` (works in interpret and compile state; immediate) |
-| `private` | `( -- L0 )` | Snapshot `latest` before private helper definitions |
-| `public` | `( -- L1 )` | Snapshot `latest` before public definitions |
-| `seal` | `( L0 L1 -- )` | Unlink dictionary entries in `(L0, L1]` while keeping their code live |
+| `vocab` | `( -- )` (`<name>`) | Define a self-editing immediate scoped vocabulary backed by a `tri` node; calling `<name>` toggles open/close (defining in interpret mode, searching in compile mode) |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
 | `!` | `( val addr -- )` | Suffix alias for `put` (`flags = 3`) |
-| `eval1` | `( addr len -- ok )` | Recursive token evaluator for `find`, `suffix`, `'word`, and `number` |
+| `eval1` | `( addr len -- ok )` | Recursive token evaluator for `sfind`, `suffix`, `'word`, `$1`..`$f`, and `number` |
 | `eval2` | `( addr len -- )` | Stage 3 token evaluator stored in `evalv` (handles `'c` then calls `eval1`) |
 | `repl` | `( -- )` | Main read-eval loop |
 
@@ -242,7 +247,7 @@ Strings are `( addr len )` spans of packed `u8` bytes (`2` `u4`s per byte). Stor
 
 ## 10. `elf64.4th` Compiler, FFI & JIT API
 
-Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` and registers `marker -elf` so compiled images exclude the compiler itself.
+Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` / `main_hi` and registers `marker -elf` so compiled images exclude the compiler itself.
 
 | Word | Stack Effect | Description |
 |---|---|---|
@@ -263,7 +268,7 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (`origin = 0`). Stage 2's bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) at `u4` `608`; the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`char & 7`):
+Used internally on line 1 of [1st.4th](1st.4th) (`origin = 0`). Stage 2's bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) at `u4` `768` (page 3); the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`char & 7`):
 
 | Token Form | Action |
 |---|---|

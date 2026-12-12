@@ -15,7 +15,8 @@
 here latest@ hi@
 marker -elf
 
-private swap 2swap rot
+vocab _elf
+_elf
 const main_hi
 const main_lat
 const main_here
@@ -53,7 +54,7 @@ def ctx-arr   u64 shl { swap u64 shl add ctx add } bind end
 4    ctx-slot c_nfix  5    ctx-slot c_wh    6    ctx-slot c_wt    7    ctx-slot c_ip
 8    ctx-slot c_nhk   9    ctx-slot c_exec  10   ctx-slot c_exr   11   ctx-slot c_sys
 12   ctx-slot c_jit   13   ctx-slot c_get   14   ctx-slot c_put
-16   ctx-arr  c_hooks 144  ctx-arr  c_wl    2192 ctx-arr  c_fix
+16   ctx-arr  c_ops   32   ctx-arr  c_hooks 144  ctx-arr  c_wl    2192 ctx-arr  c_fix
 
 tvar o_interp  tvar sz_interp tvar o_strtab  tvar sz_strtab tvar o_symtab  tvar o_hash
 tvar o_rela    tvar o_dyn     tvar o_got     tvar o_entry   tvar o_mem
@@ -295,42 +296,36 @@ def xlate-call
     0xe8 e1 fix-rel32
 end
 
-def xlate-op
-    next-u4
-    dup 0 eq if drop x.ret 0 exit then
-    dup 1 eq if
-        drop dec-lit  c_ip@ getu4
-        dup 3  eq if drop next-u4 drop dup zeq if drop x.bye 0 exit then xlate-call 1 exit then
-        dup 2  eq if drop next-u4 drop r14 8 subi64 0 cmp-ds0 0x0f e1 0x84 e1 fix-rel32 1 exit then
-        dup 15 eq if
-            drop next-u4 drop
-            dup 1 eq if drop x.key  1 exit then
-            dup 2 eq if drop x.emit 1 exit then
-            drop ud2 0 exit
-        then
-        over zeq swap 1 eq and if
-            c_ip@ tor next-u4 drop dec-lit
-            c_ip@ getu4 2 eq if fromr drop swap drop next-u4 drop 0xe9 e1 fix-rel32 0 exit then
-            drop fromr c_ip!
-        then
-        c_jit@ zeq if dup is-main-xt if dup enqueue then then
-        x.lit 1 exit
+def xlate-lit
+    dec-lit  c_ip@ getu4
+    dup 3  eq if drop next-u4 drop dup zeq if drop x.bye 0 exit then xlate-call 1 exit then
+    dup 2  eq if drop next-u4 drop r14 8 subi64 0 cmp-ds0 0x0f e1 0x84 e1 fix-rel32 1 exit then
+    dup 15 eq if
+        drop next-u4 drop
+        dup 1 eq if drop x.key  1 exit then
+        dup 2 eq if drop x.emit 1 exit then
+        drop ud2 0 exit
     then
-    dup 2  eq if drop r14 16 subi64 0 cmp-ds0 jnz> 8 rax ld-ds c_exr@ rel-jmp then8 1 exit then
-    dup 3  eq if drop c_exec@ rel-call 1 exit then
-    dup 4  eq if drop x.dup    1 exit then
-    dup 5  eq if drop x.drop   1 exit then
-    dup 6  eq if drop x.swap   1 exit then
-    dup 7  eq if drop x.tor    1 exit then
-    dup 8  eq if drop x.fromr  1 exit then
-    dup 9  eq if drop next-w rcx mov32i c_get@ rel-call 1 exit then
-    dup 10 eq if drop next-w rcx mov32i c_put@ rel-call 1 exit then
-    dup 11 eq if drop x.add    1 exit then
-    dup 12 eq if drop x.nand   1 exit then
-    dup 13 eq if drop x.shr    1 exit then
-    dup 14 eq if drop x.lt     1 exit then
-    drop c_sys@ rel-call 1
+    over zeq swap 1 eq and if
+        c_ip@ tor next-u4 drop dec-lit
+        c_ip@ getu4 2 eq if fromr drop swap drop next-u4 drop 0xe9 e1 fix-rel32 0 exit then
+        drop fromr c_ip!
+    then
+    c_jit@ zeq if dup is-main-xt if dup enqueue then then
+    x.lit 1
 end
+
+{ x.ret 0 } 0 c_ops!  'xlate-lit 1 c_ops!
+{ r14 16 subi64 0 cmp-ds0 jnz> 8 rax ld-ds c_exr@ rel-jmp then8 1 } 2 c_ops!
+{ c_exec@ rel-call 1 } 3 c_ops!
+{ x.dup 1 } 4 c_ops!  { x.drop 1 } 5 c_ops!  { x.swap 1 } 6 c_ops!  { x.tor 1 } 7 c_ops!
+{ x.fromr 1 } 8 c_ops!
+{ next-w rcx mov32i c_get@ rel-call 1 } 9 c_ops!
+{ next-w rcx mov32i c_put@ rel-call 1 } 10 c_ops!
+{ x.add 1 } 11 c_ops!  { x.nand 1 } 12 c_ops!  { x.shr 1 } 13 c_ops!  { x.lt 1 } 14 c_ops!
+{ c_sys@ rel-call 1 } 15 c_ops!
+
+def xlate-op  0 next-u4 c_ops@ run-hook end
 
 def xlate-from
     c_ip!
@@ -366,10 +361,10 @@ end
 #   $1 = fast-u64 guard (w == 16 && (addr & 15) == 0 -> falls through; pushes 2 jnz patches)
 #   $2 = nibble-shift: ecx = (15 - (rdi & 15)) * 4
 #   $3 = nibble-loop step: inc rdi; dec r8d; jnz <mark8>
-{ cur-ring! } ring stubs
-{ rcx 16 cmpi32 jnz>  0xa8 e1 15 e1 jnz> } ring-push
-{ rcx rdi mov32  rcx 2 0 0xf7 r1  rcx 15 andi32  rcx 2 shli32 } ring-push
-{ rdi 0 1 0xff r1  r8 1 0 0xff r1  jnz< } ring-push
+tri tnode this!
+{ rcx 16 cmpi32 jnz>  0xa8 e1 15 e1 jnz> } node-push
+{ rcx rdi mov32  rcx 2 0 0xf7 r1  rcx 15 andi32  rcx 2 shli32 } node-push
+{ rdi 0 1 0xff r1  r8 1 0 0xff r1  jnz< } node-push
 
 def emit-stubs
     # o_exec / o_exr
@@ -430,7 +425,7 @@ def emit-stubs
         rax 4 1 0xd3 r1  r9 rax 1 0x09 m0                       # *r9 |= (rax << cl)
     $3  x.ret
 end
-ring0
+node0
 
 # --- Unified ELF prologue, exports, and AOT/JIT builders --------------------
 def phdr  # ( p_type p_flags p_offset p_vaddr p_filesz p_memsz p_align idx -- )
@@ -518,23 +513,32 @@ end
 { off_jctx u8 shl x.lit }             const _jit-ctx
 { rax pop-reg x.drop rax 2 0 0xff r1 } const _call-rax
 
-public
+0 c_nhk!
+'not    'x.not    add-hook   'and    'x.and    add-hook
+'or     'x.or     add-hook   'xor    'x.xor    add-hook
+'neg    'x.neg    add-hook   'sub    'x.sub    add-hook
+'over   'x.over   add-hook   'rot    'x.rot    add-hook
+'zeq    'x.zeq    add-hook   'eq     'x.eq     add-hook
+'shl    'x.shl    add-hook   'mul    'x.mul    add-hook
+'divmod 'x.divmod add-hook   'slt    'x.slt    add-hook
+'key    'x.key    add-hook   'emit   'x.emit   add-hook
+_elf
 
 # --- Public FFI, syscall, hook, and AOT/JIT compiler API --------------------
-def dyn-begin
+def dyn-begin _elf
     0 c_pos!  aot_buf c_buf!  va c_va!  aot_bc c_bc!
     0 n_lib!  0 n_imp!  1 has_dyn!  0 o_mem!
     0 begin dup 288 lt while 0 e1 1 add repeat drop
     c_pos@ o_interp!  s" /lib64/ld-linux-x86-64.so.2" e-zstr
     c_pos@ o_interp@ sub sz_interp!
     align8  c_pos@ o_strtab!  0 e1
-end
+_elf end
 
-def need-lib  c_pos@ o_strtab@ sub n_lib@ lib_str! e-zstr n_lib@ 1 add n_lib! end
-def imp-sym   c_pos@ o_strtab@ sub n_imp@ imp_str! e-zstr n_imp@ 1 add n_imp! end
-def got-va    8 mul o_got@ add va add end
+def need-lib  _elf c_pos@ o_strtab@ sub n_lib@ lib_str! e-zstr n_lib@ 1 add n_lib! _elf end
+def imp-sym   _elf c_pos@ o_strtab@ sub n_imp@ imp_str! e-zstr n_imp@ 1 add n_imp! _elf end
+def got-va    _elf 8 mul o_got@ add va add _elf end
 
-def dyn-end
+def dyn-end _elf
     c_pos@ o_strtab@ sub sz_strtab!  align8
     c_pos@ o_symtab!  0 e8 0 e8 0 e8
     0 begin dup n_imp@ lt while dup imp_str@ e4 0x12 e1 0 e1 0 e2 0 e8 0 e8 1 add repeat drop
@@ -551,16 +555,16 @@ def dyn-end
     0 begin dup n_imp@ lt while
         dup 8 mul o_got@ add va add  over 24 mul o_rela@ add p8  0 e8 1 add
     repeat drop
-end
+_elf end
 
-def scall  # ( nr nargs -- )
+def scall _elf  # ( nr nargs -- )
     dup 5 gt if r9  pop-reg then  dup 4 gt if r8  pop-reg then
     dup 3 gt if r10 pop-reg then  dup 2 gt if rdx pop-reg then
     dup 1 gt if rsi pop-reg then  0   gt   if rdi pop-reg then
     syscall push-rax
-end
+_elf end
 
-def ccall  # ( got_va nargs -- )
+def ccall _elf  # ( got_va nargs -- )
     rbp push-r  rbp rsp mov64  -16 rsp 4 1 0x83 ri      # SysV 16-byte stack align
     dup 6 gt if
         dup 6 sub  dup 1 and if rsp 8 subi64 then
@@ -571,16 +575,16 @@ def ccall  # ( got_va nargs -- )
     dup 1 gt if rsi pop-reg then  dup 0 gt if rdi pop-reg then
     drop  r10 mov64i  rax rax xor32  r10 2 0 0xff m0    # call qword [r10]
     rsp rbp mov64  rbp pop-r  push-rax
-end
+_elf end
 
-def hook  find-main word find 32 add @ add-hook end
+def hook  _elf find-main word find 32 add @ add-hook _elf end
 
-def compile
+def compile _elf
     find-main dup zeq if drop exit then
     0 c_jit!  init-aot  drain-wl  resolve-fix  off_jctx finish-elf
-end
+_elf end
 
-def compile-repl
+def compile-repl _elf
     0 has_dyn!  1 c_jit!  c_nhk@ tor
     'ctx      _jit-ctx  add-hook
     'run-hook _call-rax add-hook
@@ -588,29 +592,18 @@ def compile-repl
     'repl init-aot  'jit-compile enqueue
     main_lat
     begin dup while dup 32 add @ dup if enqueue else drop then @ repeat drop
+    0 begin dup 16 lt while dup c_ops@ enqueue 1 add repeat drop
     0 begin dup rget lt while dup 2 mul 1 add c_hooks@ enqueue 1 add repeat drop
     drain-wl  resolve-fix
 
     align8  c_pos@ o_jit!  o_jit@ p_jit@ 4 add sub p_jit@ p4
     0 e8 off_jcode u8 shl e8 0 e8 off_bc u8 shl e8  0 e8 0 e8 0 e8 0 e8
     rget e8  c_exec@ e8 c_exr@ e8 c_sys@ e8 1 e8 c_get@ e8 c_put@ e8 0 e8
+    0 begin dup 16 lt while dup c_ops@ bc-get e8 1 add repeat drop
     0 begin dup rget lt while
         dup 2 mul dup c_hooks@ e8  1 add c_hooks@ bc-get e8  1 add
     repeat drop
-    16 rget 2 mul add p_jitsz@ p4
+    32 rget 2 mul add p_jitsz@ p4
 
     off_jend finish-elf  fromr c_nhk!  0 c_jit!
-end
-
-
-0 c_nhk!
-'not    'x.not    add-hook   'and    'x.and    add-hook
-'or     'x.or     add-hook   'xor    'x.xor    add-hook
-'neg    'x.neg    add-hook   'sub    'x.sub    add-hook
-'over   'x.over   add-hook   'rot    'x.rot    add-hook
-'zeq    'x.zeq    add-hook   'eq     'x.eq     add-hook
-'shl    'x.shl    add-hook   'mul    'x.mul    add-hook
-'divmod 'x.divmod add-hook   'slt    'x.slt    add-hook
-'key    'x.key    add-hook   'emit   'x.emit   add-hook
-
-seal
+_elf end

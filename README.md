@@ -76,20 +76,15 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 `vm.c` has a single loader: it packs hex `u4`s into `mem[0..]` until the first non-hex delimiter byte (typically `\n`), starts executing at `u4` address `0`, and feeds the rest of the stream (then `stdin` after EOF) to `sys 1`.
 
 - `mem[0..31]` (`0..511`): Bootloader zone (Stage 1 hex reader in `1st.4th`, or assembled binary-read loop in `repl.rom`)
-- `mem[32]` (`512`, `entry`): Entrypoint `u4` address (`repl` XT)
-- `mem[33]` (`528`, `dp`): Dictionary pointer (next free `u4` address; `here` reads `dp@`)
-- `mem[34]` (`544`, `state`): `0` = interpret, `1` = compile
-- `mem[35]` (`560`, `latest`): `u4` address of head of the active dictionary linked list
-- `mem[36]` (`576`, `lastc`): Last byte read by `word` (used by `#` comments)
-- `mem[37]` (`592`, `evalv`): XT of active evaluator (Stage 2 bootstrap evaluator, then `eval2` in Stage 3)
-- `mem[38..53]` (`608..863`): Stage 1's 16-`u64` MPH `symbol-table` (Stage 2 begins at `864`)
+- `mem[32..47]` (`512..767`, page 2): System header page (`512` `entry`, `528` `dp`, `544` `state`, `560` `latest`, `576` `lastc`, `592` `evalv`, `608` `hi`, `624` `this`, `640` `vtop`)
+- `mem[48..63]` (`768..1023`, page 3): Stage 1's 16-`u64` MPH `symbol-table` during Stage 2a, reused as the default `node0` page in Stage 3 (Stage 2 begins at `1024`, page 4)
 - `here + 256` (`pad`): Scratch buffer for `word` (packed `u8` bytes, 2 `u4`s each)
 
 ### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A compact hex reader/assembler loaded at `u4` `0`. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` at `608`), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `char & 7`, `,` streams lowercase hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
+1. **Stage 1 (line 1 of `1st.4th`)**: A compact hex reader/assembler loaded at `u4` `0`. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` at `768` (page 3)), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `char & 7`, `,` streams lowercase hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
 2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, `if`/`else`/`then`, `begin`/`while`/`repeat`/`until`/`again`, hash-only 4-`u64` dictionary entries) and installs `compex`, which automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
-3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `s"` strings, `marker` checkpoints, `$1`..`$f` temp lambdas, `private`/`public`/`seal` dictionary scoping, and the prefix/suffix reader (`eval2`).
+3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `s"` strings, `talloc` top-down scratch with `marker` rollback, variable-size aligned nodes (`tri`/`oct`/`page`, `branch`, `$1`..`$f`), self-editing scoped vocabularies (`vocab`), and the prefix/suffix reader (`eval2`).
 
 ## Prefix & Suffix Grammar
 
@@ -114,7 +109,7 @@ Examples:
 
 ## Native x86-64 AOT, FFI & JIT ([elf64.4th](elf64.4th))
 
-Load user programs *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` and creates `marker -elf`, so compiled target images exclude [elf64.4th](elf64.4th) and `-elf` can reclaim compiler memory afterward.
+Load user programs *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` / `main_hi` and creates `marker -elf`, so compiled target images exclude [elf64.4th](elf64.4th) and `-elf` can reclaim compiler memory afterward.
 
 ### Register Convention
 - `r14`: 64-bit data stack pointer (`[r14-8]` is TOS, grows upward)

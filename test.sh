@@ -57,21 +57,25 @@ var pv 'inc pv! 41 pv@ exec print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 -1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
 '0 hexval print '9 hexval print 'a hexval print 'f hexval print 'A hexval print 'F hexval print 'g hexval print 32 hexval print -1 hexval print
-{ cur-ring! } ring t1 { 10 add } ring-push { 2 mul } ring-push 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print ring-pop 7 swap exec print def use-anon { 10 add } exec end 5 use-anon print { swap 4 shl add @ exec } ring ops { 10 add } ring-push { 2 mul } ring-push 5 1 ops 2 ops print ring0
-private def _hid 100 add end public def pub1 _hid end def pub2 _hid 1 add end seal 5 pub1 print 5 pub2 print s" _hid" find print
+page { this! } node: t1 t1 { 10 add } node-push { 2 mul } node-push 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print node-pop 7 swap exec print def use-anon { 10 add } exec end 5 use-anon print page node dup { { 10 add } node-push { 2 mul } node-push } with dup { 5 1 slot@ exec 2 slot@ exec } with print drop node0
+vocab priv priv def _hid 100 add end priv def pub1 priv _hid priv end def pub2 priv _hid priv 1 add end 5 pub1 print 5 pub2 print s" _hid" find print
+priv vocab inner inner def _in 7 add end inner def _call inner _in inner end priv def pub3 priv _call priv end 35 pub3 print s" _in" find print
 s" hi" s-type 32 emit s"   ab cd  " s-trim s-word s-type 32 emit s-trim s-type 32 emit
 s" 0123456789abcdef" s" 0123456789abcdef" s-eq print s" 0123456789abcdef" s" 0123456789abcdee" s-eq print
 s" 0123456789abcdef" 1 s-drop s-save s>s s" 123456789abcdef" s-eq print
-marker -ta hi@ 4 u64 talloc 15 and print hi@ sub print -ta hi@ heap-end eq print
+marker -ta hi@ 4 u64 talloc 15 and print hi@ sub print 1 page talloc 255 and print -ta hi@ heap-end eq print
 10 { add } bind +10  32 +10 print
-16 { cur-ring@ add } bind r_x  32 { cur-ring@ add @ exec } bind r_op
-{ } ring rA 10 ring-push { r_x@ 10 add r_x! } ring-push
-{ } ring rB 3 ring-push { r_x@ 2 mul r_x! } ring-push
-rA { r_op r_op r_x@ } with-ring print  rB { r_op r_op r_x@ } with-ring print  ring0
+1 field r_x  2 method r_op
+tri node dup { 10 node-push { r_x@ 10 add r_x! } node-push } with
+tri node dup { 3 node-push { r_x@ 2 mul r_x! } node-push } with
+swap { r_op r_op r_x@ } with print  { r_op r_op r_x@ } with print
+{ dup 0 sgt } { drop 1 } { } branch _sgnp
+{ dup 0 slt } { drop -1 } '_sgnp branch sgn
+-9 sgn print 0 sgn print 9 sgn print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 hi ab cd -1 0 -1 0 64 -1 42 30 12 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
