@@ -21,7 +21,7 @@ marker -stage1
 1024 const stage2-addr          # Stage 2 start (page 4: u4 1024, u64 #64)
 
 def tvar   1 u64 talloc const end
-def t-arr  u64 talloc { swap u64 shl add } bind end
+def t-arr  u64 talloc { | swap u64 shl add } bind end
 
 64  t-arr fixup-sites                 # Target u4 address of each 3-u4 forward reference
 64  t-arr fixup-labels                # Label variable pointer for each forward reference
@@ -81,7 +81,7 @@ def call,           push-label, 3 emitu4 end
 
 # Target VM primitive opcode emitters (trailing comma marks target emission).
 def op,   'emitu4 bind end
-def opw,  { emitu4 emitu4 } bind end
+def opw,  { | emitu4 emitu4 } bind end
 0 op, exit,  4 op, dup,  5 op, drop,  6 op, swap,  7 op, to-return,  8 op, from-return,
 9 opw, get,  10 opw, put,  11 op, add,  12 op, nand,  13 op, shift-right,  14 op, less-than,  15 op, syscall,
 
@@ -141,11 +141,11 @@ end
 
 # ( base -- ) Pack prefix handler offsets (< 128 u4s from `base`) into `prefix-table-site`.
 def resolve-prefix-table
-    7 prefix-handlers@@ over eq zeq if -1 sys then
+    { 7 prefix-handlers@@ over eq zeq | -1 sys }
     tor 0
     0 begin dup 7 lt while
         dup prefix-handlers@@ rget sub
-        dup 128 lt zeq if -1 sys then
+        { dup 128 lt zeq | -1 sys }
         over 3 shl shl
         rot or swap
         1 add
@@ -216,7 +216,7 @@ def seed-unique?
     tor 0
     0 begin dup name-count@ lt while
         1 over rget name-bucket shl
-        rot over over and if drop drop drop fromr drop 0 exit then
+        { rot over over and | drop drop drop fromr drop 0 exit }
         or swap
         1 add
     repeat
@@ -227,7 +227,7 @@ end
 def find-hash-seed
     0 begin dup seed-unique? zeq while
         1 add
-        dup 4194304 lt zeq if -1 sys then
+        { dup 4194304 lt zeq | -1 sys }
     repeat
 end
 
@@ -269,8 +269,8 @@ label prefix-emit      label emit-hex-loop    label emit-hex-u4       label comp
 find-hash-seed const opcode-seed
 opcode-seed pack-opcode-table const opcode-table
 
-# Read the 15 Stage 2 bootstrap symbol names (no comments on this line) and solve MPH.
-15 read-names subtract equal over emitu literal if then begin repeat token hash lookup register decimal scratch
+# Read the 13 Stage 2 bootstrap symbol names (no comments on this line) and solve MPH.
+13 read-names subtract equal over emitu literal open bar close repeat token hash lookup register
 find-hash-seed const symbol-seed
 
 # Bind the 6 Stage 1 prefixes into their collision-free `char & 7` slots:
@@ -283,7 +283,7 @@ prefix-comment  '# on-prefix
 prefix-emit     ', on-prefix
 prefix-define   '= on-prefix
 
-def check-size cursor 513 lt zeq if -1 sys then end
+def check-size { cursor 513 lt zeq | -1 sys } end
 
 here image-base!
 0 fixup-count!

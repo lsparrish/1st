@@ -44,7 +44,7 @@ Constants returning fixed `u4` addresses in page 2 (`mem[32..47]`, `512..767`, a
 | `lastc` | `( -- 576 )` | `576` | Last character code read by `word` |
 | `evalv` | `( -- 592 )` | `592` | XT of active token evaluator (`eval2`) |
 | `hi` | `( -- 608 )` | `608` | Top-down transient scratch arena pointer (starts at `heap-end`) |
-| `this` | `( -- 624 )` | `624` | Active aligned node pointer (`u4 0` = focus, `u4 1` = shift `6`/`7`/`8`, bits `0..55` = free header) |
+| `this` | `( -- 624 )` | `624` | Active `u64`-aligned node pointer (`u4 0` = focus, `u4 1` = slot count `n` `0..15`, `u4 2..15` = 56-bit free header) |
 | `vtop` | `( -- 640 )` | `640` | Head of active scoped vocabulary stack (`0` = root only) |
 
 ---
@@ -97,7 +97,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
 | `emitu8` | `( b -- )` | Emit `u8` `b` as two `u4`s at `here` |
 | `here` | `( -- addr )` | Return current dictionary pointer (`dp@`) |
-| `u4`, `u8`, `u64`, `tri`, `oct`, `page` | `( -- shift )` | Shift constants (`0`, `1`, `4`, `6`, `7`, `8`) for `1`, `2`, `16`, `64`, `128`, `256` `u4`s |
+| `u4`, `u8`, `u64`, `page` | `( -- shift )` | Shift constants (`0`, `1`, `4`, `8`) for `1`, `2`, `16`, `256` `u4`s |
 | `align` | `( -- )` | Round `dp` up to next 16-`u4` (`u64`) boundary |
 | `align-s` | `( shift -- )` | Round `dp` up to next `(1 << shift)`-`u4` boundary |
 | `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
@@ -156,9 +156,9 @@ All control-flow words are immediate.
 | `end` | `( -- )` | Emit `exit`, unhide word, set `state = 0` |
 | `immediate` | `( -- )` | Mark the `latest` word as immediate (`flags = 1`) |
 | `recurse` | `( -- )` | Compile a recursive call to the word currently being defined |
-| `if` | `( cond -- )` | Compile conditional branch; push patch address |
-| `else` | `( addr1 -- addr2 )` | Compile unconditional skip and patch `if` |
-| `then` | `( addr -- )` | Patch `if` or `else` target to `here` |
+| `{` | `( -- ... )` | Open inline-jump triple `{ cond \| then \| else }` / `{ cond \| then }` or anonymous word `{ \| body }` (or `{ body }` in interpret mode) |
+| `\|` | `( ... -- ... )` | Triple branch separator: empty first branch `{ \| body }` emits inline quotation; non-empty emits `zbranch` / `else` skip |
+| `}` | `( ... -- [xt] )` | Close triple branch (patch target) or anonymous word (emit `exit` and yield `xt`) |
 | `begin` | `( -- addr )` | Mark loop start at `here` |
 | `until` | `( addr cond -- )` | Branch back to `addr` while `cond == 0` |
 | `again` | `( addr -- )` | Unconditional branch back to `addr` |
@@ -184,17 +184,17 @@ Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `
 | `marker` | `( -- )` (`<name>`) | Define `<name>` to restore `here`, `latest`, and `hi` back to before `<name>` |
 | `find-in` | `( hash list -- entry \| 0 )` | Search dictionary chain `list` for `hash`, skipping hidden (`flags == 2`) entries |
 | `sfind` | `( addr len -- entry \| 0 )` | Scoped lookup across `vtop` vocabularies and `latest` (used by `eval1`) |
-| `node` / `tnode` | `( shift -- addr )` | Allocate persistent (`alloc`) or transient (`talloc`) `(1 << shift)`-aligned node (`tri`=3, `oct`=7, `page`=15 slots) |
-| `node-cap` | `( addr -- cap )` | Return cell capacity (`4`, `8`, or `16`) encoded in node header `u4 1` |
+| `node` / `tnode` | `( n -- addr )` | Allocate persistent (`alloc`) or transient (`talloc`) `u64`-aligned node with `n` (`1..15`) `u64` payload slots |
+| `node-cap` | `( addr -- cap )` | Return cell capacity (`n + 1`) encoded in node header `u4 1` |
 | `node-push` / `node-pop` | `( x -- )` / `( -- x )` | Push or pop a slot in `this` using `node-cap` wraparound (`1..cap-1`) |
-| `node:` | `( shift xt -- )` (`<name>`) | Allocate a persistent `shift`-sized node and bind `<name>` to call `xt` with its address |
+| `node:` | `( n xt -- )` (`<name>`) | Allocate a persistent `n`-slot node and bind `<name>` to call `xt` with its address |
 | `with` | `( addr xt -- )` | Execute `xt` with `this` dynamically bound to `addr`, restoring previous `this` on return |
-| `slot` | `( i -- addr )` | Return address of slot `i` in `this` (`this@ | (i << 4)`) |
+| `slot` | `( i -- addr )` | Return address of slot `i` in `this` (`this@ + (i << 4)`) |
 | `field` / `method` | `( i -- )` (`<name>`) | Define `<name>` to address (`field`) or invoke (`method`) slot `i` of `this` |
-| `branch` | `( cond-xt then-xt else-xt -- )` (`<name>`) | Build a `tri` (`u2` 4-cell) `if/then/else` node bound to `<name>` |
+| `tri!` / `tri@` | `( a b c addr -- )` / `( addr shift -- target )` | Pack or resolve 3 wrapping 21-bit relative `u4` offsets in a single `u64` |
+| `branch` | `( cond-xt then-xt else-xt -- )` (`<name>`) | Build a 1-`u64` relative `tri` `if/then/else` node bound to `<name>` |
 | `node0` | `( -- )` | Default 16-cell root node (reuses page 3 at `768`; selects itself into `this`) |
-| `{` / `}` | `( -- xt )` | Compile anonymous function and produce its `xt` (works in interpret and compile state; immediate) |
-| `vocab` | `( -- )` (`<name>`) | Define a self-editing immediate scoped vocabulary backed by a `tri` node; calling `<name>` toggles open/close (defining in interpret mode, searching in compile mode) |
+| `vocab` | `( -- )` (`<name>`) | Define an immediate scoped vocabulary backed by a 3-slot node; calling `<name>` toggles open/close (defining in interpret mode, searching in compile mode) |
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
 | `!` | `( val addr -- )` | Suffix alias for `put` (`flags = 3`) |

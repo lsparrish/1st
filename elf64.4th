@@ -39,7 +39,7 @@ off_jcode 16 sub               const off_in
 off_jcode 8  sub               const off_argv
 
 def tvar   1 u64 talloc const end
-def t-arr  u64 talloc { swap u64 shl add } bind end
+def t-arr  u64 talloc { | swap u64 shl add } bind end
 16    t-arr lib_str
 32    t-arr imp_str
 16384 u64 talloc const aot_buf  # 128 KiB ELF output buffer
@@ -47,8 +47,8 @@ def t-arr  u64 talloc { swap u64 shl add } bind end
 65536 u64 talloc const aot_bc   # 128K 32-bit BC_MAP entries
 
 def ctx       aot_ctx end       # Hooked to off_jctx<<1 in self-compiled JIT
-def ctx-slot  u64 shl { ctx add } bind end
-def ctx-arr   u64 shl { swap u64 shl add ctx add } bind end
+def ctx-slot  u64 shl { | ctx add } bind end
+def ctx-arr   u64 shl { | swap u64 shl add ctx add } bind end
 
 0    ctx-slot c_pos   1    ctx-slot c_buf   2    ctx-slot c_va    3    ctx-slot c_bc
 4    ctx-slot c_nfix  5    ctx-slot c_wh    6    ctx-slot c_wt    7    ctx-slot c_ip
@@ -95,7 +95,7 @@ def e-zstr  begin dup while over getu8 e1 swap 2 add swap 1 sub repeat drop drop
 
 def modrm    6 shl swap 7 and 3 shl or swap 7 and or e1 end         # ( rm reg mod -- )
 def rex-x    3 shl swap 3 shr 2 shl or swap 3 shr 1 shl or          # ( b x r w -- )
-             swap 3 shr or dup if 0x40 or e1 else drop then end
+             swap 3 shr or { dup | 0x40 or e1 | drop } end
 def rex      tor 0 swap fromr rex-x end                             # ( b r w -- )
 
 def rr       tor tor over over fromr rex fromr e1 3 modrm end       # ( dst src w op -- )
@@ -153,9 +153,9 @@ def push-rax r14 rax 1 0x89 m0  r14 8 addi64 end
 def pop-reg  r14 8 subi64  r14 swap 1 0x8b m0 end
 def push-s   r14 8 subi64  r14 6 0 0xff m0 end
 
-def alu      { rax pop-reg -8 rax rot ds-rm } bind end
-def unop     { -8 swap 0xf7 ds-rm } bind end
-def sh-op    { rcx pop-reg -8 swap 0xd3 ds-rm } bind end
+def alu      { | rax pop-reg -8 rax rot ds-rm } bind end
+def unop     { | -8 swap 0xf7 ds-rm } bind end
+def sh-op    { | rcx pop-reg -8 swap 0xd3 ds-rm } bind end
 def set-tos  # ( cc -- )  setcc al; movzx rax, al; neg rax; mov [r14-8], rax
     0x0f e1 e1 rax 0 3 modrm
     rax rax 1 rex 0x0f e1 0xb6 e1 rax rax 3 modrm
@@ -170,7 +170,7 @@ def x.swap   -8 rax ld-ds -16 rax 0x87 ds-rm -8 rax st-ds end
 def x.over   -16 rax ld-ds push-rax end
 def x.rot    -24 rax ld-ds -16 rcx ld-ds -8 rdx ld-ds
              -24 rcx st-ds -16 rdx st-ds -8 rax st-ds end
-def cmp-op   { tor rax pop-reg -8 rax 0x39 ds-rm fromr set-tos } bind end
+def cmp-op   { | tor rax pop-reg -8 rax 0x39 ds-rm fromr set-tos } bind end
 0x01 alu x.add  0x29 alu x.sub  0x21 alu x.and  0x09 alu x.or  0x31 alu x.xor
 2 unop x.not  3 unop x.neg  4 sh-op x.shl  5 sh-op x.shr  def x.nand x.and x.not end
 def x.mul    r14 8 subi64 -8 rax ld-ds r14 rax 1 rex 0x0f e1 0xaf e1 r14 rax 0 modrm -8 rax st-ds end
@@ -192,7 +192,7 @@ end
 
 def x.key
     rsp 8 subi64
-    c_jit@ if
+    { c_jit@ |
         rdi off_in rbx@32  rdi test32  jnz>             # fd != 0 -> .read (p1)
         rcx off_argv rbx@64  rcx test64  jz>            # argp == 0 -> .read (p2)
         rcx rdi 1 0x8b m0  rcx 8 addi64                 # rdi = *rcx; rcx += 8
@@ -215,25 +215,16 @@ def x.key
         3 syscall                                       # close(edi)
         rax rax xor32  rax off_in rbx!32  10 rax mov32i # synthetic '\n'
         then8 then8                                     # .done:
-    else
+    |
         rax rax xor32  rdi rdi xor32  rsi rsp mov64  1 rdx mov32i  sys-op
         rax 1 cmpi64  0x0f e1 0xb6 e1 rsp rsp rax 0 sib-m0
         rdx -1 movs64i  rdx rax 1 rex 0x0f e1 0x45 e1 rdx rax 3 modrm  # cmovnz rax, rdx
-    then
+    }
     rsp 8 addi64  push-rax
 end
 
 # --- Dictionary lookup & intrinsic hooks ------------------------------------
-def find-dict
-    word hash tor
-    begin dup while
-        dup 48 add @ 2 eq zeq if
-            dup 16 add @ rget eq if fromr drop 32 add @ exit then
-        then
-        @
-    repeat
-    fromr drop
-end
+def find-dict  word hash swap find-in { dup | 32 add @ } end
 def find-main  main_lat find-dict end
 
 def add-hook
@@ -244,7 +235,7 @@ end
 def find-hook
     tor 0
     begin dup c_nhk@ lt while
-        dup 2 mul dup c_hooks@ rget eq if 1 add c_hooks@ swap drop fromr drop exit then
+        { dup 2 mul dup c_hooks@ rget eq | 1 add c_hooks@ swap drop fromr drop exit }
         drop 1 add
     repeat
     drop fromr drop 0
@@ -253,15 +244,15 @@ def run-hook   swap drop exec end
 
 # --- 16-op u4-stream AOT/JIT translator -------------------------------------
 def next-u4    c_ip@ dup 1 add c_ip! getu4 end
-def next-w     next-u4 dup zeq if drop 16 then end
+def next-w     next-u4 { dup zeq | drop 16 } end
 
 def dec-lit
     next-w 0 over
     begin dup while 1 sub tor 4 shl next-u4 or fromr repeat drop
-    swap dup 16 lt if
+    swap { dup 16 lt |
         4 mul tor
-        dup 1 rget 1 sub shl and if -1 fromr shl or else fromr drop then
-    else drop then
+        { dup 1 rget 1 sub shl and | -1 fromr shl or | fromr drop }
+    | drop }
 end
 
 def add-fix
@@ -270,15 +261,15 @@ def add-fix
 end
 
 def enqueue
-    dup bc-get if drop exit then
+    { dup bc-get | drop exit }
     c_wt@ c_wl!  c_wt@ 1 add c_wt!
 end
 
 def is-main-xt
-    dup zeq if exit then
+    { dup zeq | exit }
     tor main_lat
     begin dup while
-        dup 32 add @ rget eq if drop fromr drop -1 exit then
+        { dup 32 add @ rget eq | drop fromr drop -1 exit }
         @
     repeat
     fromr drop
@@ -291,27 +282,27 @@ def rel-jmp    0xe9 e1 rel32 end
 def fix-rel32  dup add-fix 0 e4 enqueue end
 
 def xlate-call
-    dup find-hook dup if run-hook exit then drop
-    dup bc-get dup if swap drop rel-call exit then drop
+    dup find-hook { dup | run-hook exit } drop
+    dup bc-get { dup | swap drop rel-call exit } drop
     0xe8 e1 fix-rel32
 end
 
 def xlate-lit
     dec-lit  c_ip@ getu4
-    dup 3  eq if drop next-u4 drop dup zeq if drop x.bye 0 exit then xlate-call 1 exit then
-    dup 2  eq if drop next-u4 drop r14 8 subi64 0 cmp-ds0 0x0f e1 0x84 e1 fix-rel32 1 exit then
-    dup 15 eq if
+    { dup 3  eq | drop next-u4 drop { dup zeq | drop x.bye 0 exit } xlate-call 1 exit }
+    { dup 2  eq | drop next-u4 drop r14 8 subi64 0 cmp-ds0 0x0f e1 0x84 e1 fix-rel32 1 exit }
+    { dup 15 eq |
         drop next-u4 drop
-        dup 1 eq if drop x.key  1 exit then
-        dup 2 eq if drop x.emit 1 exit then
+        { dup 1 eq | drop x.key  1 exit }
+        { dup 2 eq | drop x.emit 1 exit }
         drop ud2 0 exit
-    then
-    over zeq swap 1 eq and if
+    }
+    { over zeq swap 1 eq and |
         c_ip@ tor next-u4 drop dec-lit
-        c_ip@ getu4 2 eq if fromr drop swap drop next-u4 drop 0xe9 e1 fix-rel32 0 exit then
+        { c_ip@ getu4 2 eq | fromr drop swap drop next-u4 drop 0xe9 e1 fix-rel32 0 exit }
         drop fromr c_ip!
-    then
-    c_jit@ zeq if dup is-main-xt if dup enqueue then then
+    }
+    { c_jit@ zeq | { dup is-main-xt | dup enqueue } }
     x.lit 1
 end
 
@@ -330,7 +321,7 @@ def xlate-op  0 next-u4 c_ops@ run-hook end
 def xlate-from
     c_ip!
     begin
-        c_ip@ bc-get dup if rel-jmp exit then drop
+        c_ip@ bc-get { dup | rel-jmp exit } drop
         cur-va c_ip@ bc-set
         xlate-op
     while repeat
@@ -347,7 +338,7 @@ end
 def drain-wl
     begin c_wh@ c_wt@ lt while
         c_wh@ c_wl@  c_wh@ 1 add c_wh!
-        dup bc-get if drop else xlate-from then
+        { dup bc-get | drop | xlate-from }
     repeat
 end
 
@@ -361,7 +352,7 @@ end
 #   $1 = fast-u64 guard (w == 16 && (addr & 15) == 0 -> falls through; pushes 2 jnz patches)
 #   $2 = nibble-shift: ecx = (15 - (rdi & 15)) * 4
 #   $3 = nibble-loop step: inc rdi; dec r8d; jnz <mark8>
-tri tnode this!
+3 tnode this!
 { rcx 16 cmpi32 jnz>  0xa8 e1 15 e1 jnz> } node-push
 { rcx rdi mov32  rcx 2 0 0xf7 r1  rcx 15 andi32  rcx 2 shli32 } node-push
 { rdi 0 1 0xff r1  r8 1 0 0xff r1  jnz< } node-push
@@ -373,10 +364,10 @@ def emit-stubs
     rax test64  0x0f e1 0x84 e1 o_bye@ rel32            # xt == 0 -> exit(0)
     rax rcx 0x8b bc-idx32  rcx test32                   # ecx = BC_MAP[xt]
     jz>  rcx 4 0 0xff r1  then8                         # compiled -> jmp rcx
-    c_jit@ if
+    { c_jit@ |
         push-rax  0xe8 e1 'jit-compile add-fix 0 e4
         rax pop-reg  rax 4 0 0xff r1                    # jmp rax
-    else ud2 then
+    | ud2 }
 
     # o_sys
     cur-va c_sys!  rax pop-reg
@@ -401,21 +392,21 @@ def emit-stubs
     cur-va c_put!  r14 16 subi64  8 rax ld-ds  0 rsi ld-ds
     rax va cmp32i jb>  rax rsi 1 0x89 m0 x.ret  then8
     $1
-    c_jit@ if
+    { c_jit@ |
         rax 0x200000 cmp32i jae>
         rax rdi bc-lea  rdx rdx xor32  8 rcx mov32i
         mark8  rdi rdx 1 0x89 m0  rdi 8 addi64  rcx 1 0 0xff r1  jnz<
         then8
-    then
+    }
     rax 4 shri64  rax rsi 0x89 mem-idx x.ret
     then8 then8
     rdi rax mov64  r8 rcx mov32
     mark8
-        c_jit@ if
+        { c_jit@ |
             rdi 0x200000 cmp32i jae>
             rdi 0 0xc7 bc-idx32  0 e4                   # BC_MAP[rdi] = 0
             then8
-        then
+        }
         r8 0 0 rex 0x8d e1 r8 rcx 1 modrm -1 e1  rcx 2 shli32   # ecx = (r8d - 1) * 4
         rax rsi mov64  rax 5 1 0xd3 r1  rax 15 andi32           # eax = (val >> cl) & 15
         $2
@@ -443,10 +434,10 @@ def ehdr  # ( phnum -- )
 end
 
 def init-aot
-    has_dyn@ zeq if
+    { has_dyn@ zeq |
         0 c_pos!  aot_buf c_buf!  va c_va!  aot_bc c_bc!
         0 begin dup 120 lt while 0 e1 1 add repeat drop
-    then
+    }
     0 begin dup 65536 lt while 0 over u64 shl aot_bc add ! 1 add repeat drop
     0 c_nfix!  0 c_wh!  0 c_wt!
 
@@ -459,13 +450,13 @@ def init-aot
         rcx rax mov32  0xad e1  rcx rax 0x89 bc-idx32   # mov ecx, eax; lodsd; mov [r15+rcx*4], eax
     swap jmp<  then8
 
-    c_jit@ if
+    { c_jit@ |
         0x48 e1 0x8d e1 4 rax 1 modrm rsp rsp 0 modrm 16 e1  # lea rax, [rsp+16] (&argv[1])
         rax off_argv rbx!64
         rsi lea-rip p_jit!  rdi off_jctx rbx-lea
         0 rcx mov32i  c_pos@ 4 sub p_jitsz!
         0xf3 e1 0x48 e1 0xa5 e1                              # rep movsq
-    then
+    }
 
     0xe8 e1 fix-rel32
     cur-va o_bye!  x.bye
@@ -476,36 +467,35 @@ def finish-elf  # ( memsz_extra -- )
     tor align8  c_pos@ o_exp!
     main_lat
     begin dup while
-        dup 32 add @ dup if dup bc-get dup if swap e4 e4 else drop drop then else drop then
+        dup 32 add @ { dup | dup bc-get { dup | swap e4 e4 | drop drop } | drop }
         @
     repeat drop
     0 e4  o_exp@ p_exp@ 4 add sub p_exp@ p4
 
     align16  c_pos@ o_mem!
     0 begin dup main_u64s lt while
-        dup dp 4 shr eq if main_here
-        else dup latest 4 shr eq if main_lat
-        else dup hi 4 shr eq if main_hi
-        else dup u64 shl @
-        then then then
+        { dup dp 4 shr eq | main_here
+        | { dup latest 4 shr eq | main_lat
+        | { dup hi 4 shr eq | main_hi
+        | dup u64 shl @ } } }
         e8 1 add
     repeat drop
 
     o_mem@ va add
     dup p_rbx@ p8  dup off_bc add p_r15@ p8
-    c_jit@ if dup off_jcode add o_jit@ 16 add p8 then
+    { c_jit@ | dup off_jcode add o_jit@ 16 add p8 }
     drop
 
-    has_dyn@ if
+    { has_dyn@ |
         4 ehdr
         6 4 64 64 va add 224 224 8 0 phdr
         3 4 o_interp@ dup va add sz_interp@ dup 1 1 phdr
         1 7 0 va c_pos@ o_mem@ fromr add 4096 2 phdr
         2 6 o_dyn@ dup va add o_got@ o_dyn@ sub dup 8 3 phdr
-    else
+    |
         1 ehdr
         1 7 0 va c_pos@ o_mem@ fromr add 4096 0 phdr
-    then
+    }
     0 begin dup c_pos@ lt while dup eb-get emit 1 add repeat drop
     0 has_dyn!
 end
@@ -558,21 +548,21 @@ def dyn-end _elf
 _elf end
 
 def scall _elf  # ( nr nargs -- )
-    dup 5 gt if r9  pop-reg then  dup 4 gt if r8  pop-reg then
-    dup 3 gt if r10 pop-reg then  dup 2 gt if rdx pop-reg then
-    dup 1 gt if rsi pop-reg then  0   gt   if rdi pop-reg then
+    { dup 5 gt | r9  pop-reg }  { dup 4 gt | r8  pop-reg }
+    { dup 3 gt | r10 pop-reg }  { dup 2 gt | rdx pop-reg }
+    { dup 1 gt | rsi pop-reg }  { 0   gt   | rdi pop-reg }
     syscall push-rax
 _elf end
 
 def ccall _elf  # ( got_va nargs -- )
     rbp push-r  rbp rsp mov64  -16 rsp 4 1 0x83 ri      # SysV 16-byte stack align
-    dup 6 gt if
-        dup 6 sub  dup 1 and if rsp 8 subi64 then
+    { dup 6 gt |
+        dup 6 sub  { dup 1 and | rsp 8 subi64 }
         begin dup while push-s 1 sub repeat drop
-    then
-    dup 5 gt if r9  pop-reg then  dup 4 gt if r8  pop-reg then
-    dup 3 gt if rcx pop-reg then  dup 2 gt if rdx pop-reg then
-    dup 1 gt if rsi pop-reg then  dup 0 gt if rdi pop-reg then
+    }
+    { dup 5 gt | r9  pop-reg }  { dup 4 gt | r8  pop-reg }
+    { dup 3 gt | rcx pop-reg }  { dup 2 gt | rdx pop-reg }
+    { dup 1 gt | rsi pop-reg }  { dup 0 gt | rdi pop-reg }
     drop  r10 mov64i  rax rax xor32  r10 2 0 0xff m0    # call qword [r10]
     rsp rbp mov64  rbp pop-r  push-rax
 _elf end
@@ -580,7 +570,7 @@ _elf end
 def hook  _elf find-main word find 32 add @ add-hook _elf end
 
 def compile _elf
-    find-main dup zeq if drop exit then
+    find-main { dup zeq | drop exit }
     0 c_jit!  init-aot  drain-wl  resolve-fix  off_jctx finish-elf
 _elf end
 
@@ -591,7 +581,7 @@ def compile-repl _elf
 
     'repl init-aot  'jit-compile enqueue
     main_lat
-    begin dup while dup 32 add @ dup if enqueue else drop then @ repeat drop
+    begin dup while dup 32 add @ { dup | enqueue | drop } @ repeat drop
     0 begin dup 16 lt while dup c_ops@ enqueue 1 add repeat drop
     0 begin dup rget lt while dup 2 mul 1 add c_hooks@ enqueue 1 add repeat drop
     drain-wl  resolve-fix

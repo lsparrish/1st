@@ -35,13 +35,13 @@ out=$(./repl <<'EOF'
 9223372036854775807 print
 -9223372036854775808 print
 0x0 print 0x2a print -0x10 print 0xDEADBEEF print 0xffffffffffffffff print
-def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end 10 fib print 35 fib print
+def fib { dup 2 lt | exit } dup 1 sub recurse swap 2 sub recurse add end 10 fib print 35 fib print
 '- print '0 print '' print '@ print ', print '. print 'a print
 def ch '- emit '0 emit '' emit ', emit '. emit 'a emit 32 emit end ch
 5 'dup exec add print
 def t1 7 'dup exec add end t1 print
 def inc 1 add end 41 'inc exec print
-'if 'if eq print
+'{ '{ eq print
 marker -m def f 11 end f print -m
 marker -m def f 22 end f print -m
 def t 0 end 99 't! 't@ print
@@ -57,7 +57,7 @@ var pv 'inc pv! 41 pv@ exec print
 0 nb ! 0 nb 16 add ! 0x123456 nb 13 add patch24 nb 13 add getu4 print nb 18 add getu4 print
 -1 0 lt print 0 -1 lt print -1 0 slt print 0 -1 slt print -9223372036854775808 9223372036854775807 slt print -1 0 gt print -1 0 sgt print
 '0 hexval print '9 hexval print 'a hexval print 'f hexval print 'A hexval print 'F hexval print 'g hexval print 32 hexval print -1 hexval print
-page { this! } node: t1 t1 { 10 add } node-push { 2 mul } node-push 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print node-pop 7 swap exec print def use-anon { 10 add } exec end 5 use-anon print page node dup { { 10 add } node-push { 2 mul } node-push } with dup { 5 1 slot@ exec 2 slot@ exec } with print drop node0
+15 { this! } node: t1 t1 { 10 add } node-push { 2 mul } node-push 5 $1 $2 print def use-tmp $1 $2 end 3 use-tmp print node-pop 7 swap exec print def use-anon { | 10 add } exec end 5 use-anon print 15 node dup { { | 10 add } node-push { | 2 mul } node-push } with dup { 5 1 slot@ exec 2 slot@ exec } with print drop node0
 vocab priv priv def _hid 100 add end priv def pub1 priv _hid priv end def pub2 priv _hid priv 1 add end 5 pub1 print 5 pub2 print s" _hid" find print
 priv vocab inner inner def _in 7 add end inner def _call inner _in inner end priv def pub3 priv _call priv end 35 pub3 print s" _in" find print
 s" hi" s-type 32 emit s"   ab cd  " s-trim s-word s-type 32 emit s-trim s-type 32 emit
@@ -66,8 +66,8 @@ s" 0123456789abcdef" 1 s-drop s-save s>s s" 123456789abcdef" s-eq print
 marker -ta hi@ 4 u64 talloc 15 and print hi@ sub print 1 page talloc 255 and print -ta hi@ heap-end eq print
 10 { add } bind +10  32 +10 print
 1 field r_x  2 method r_op
-tri node dup { 10 node-push { r_x@ 10 add r_x! } node-push } with
-tri node dup { 3 node-push { r_x@ 2 mul r_x! } node-push } with
+2 node dup { 10 node-push { | r_x@ 10 add r_x! } node-push } with
+2 node dup { 3 node-push { | r_x@ 2 mul r_x! } node-push } with
 swap { r_op r_op r_x@ } with print  { r_op r_op r_x@ } with print
 { dup 0 sgt } { drop 1 } { } branch _sgnp
 { dup 0 slt } { drop -1 } '_sgnp branch sgn
@@ -106,7 +106,7 @@ echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th).
 64000 const slot
 def inc 1 add end
 def apply exec end
-def fib dup 2 lt if exit then dup 1 sub recurse swap 2 sub recurse add end
+def fib { dup 2 lt | exit } dup 1 sub recurse swap 2 sub recurse add end
 def sys_getpid end
 def main
     35 fib print
