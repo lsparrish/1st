@@ -224,7 +224,7 @@ def x.key
 end
 
 # --- Dictionary lookup & intrinsic hooks ------------------------------------
-def find-dict  word hash swap find-in { dup | 32 add @ } end
+def find-dict  word hash swap find-in { dup | 16 add } end
 def find-main  main_lat find-dict end
 
 def add-hook
@@ -269,8 +269,8 @@ def is-main-xt
     { dup zeq | exit }
     tor main_lat
     begin dup while
-        { dup 32 add @ rget eq | drop fromr drop -1 exit }
-        @
+        { dup 16 add rget eq | drop fromr drop -1 exit }
+        d-link
     repeat
     fromr drop
 end
@@ -467,8 +467,8 @@ def finish-elf  # ( memsz_extra -- )
     tor align8  c_pos@ o_exp!
     main_lat
     begin dup while
-        dup 32 add @ { dup | dup bc-get { dup | swap e4 e4 | drop drop } | drop }
-        @
+        dup 16 add dup bc-get { dup | swap e4 e4 | drop drop }
+        d-link
     repeat drop
     0 e4  o_exp@ p_exp@ 4 add sub p_exp@ p4
 
@@ -567,7 +567,7 @@ def ccall _elf  # ( got_va nargs -- )
     rsp rbp mov64  rbp pop-r  push-rax
 _elf end
 
-def hook  _elf find-main word find 32 add @ add-hook _elf end
+def hook  _elf find-main word find 16 add add-hook _elf end
 
 def compile _elf
     find-main { dup zeq | drop exit }
@@ -581,7 +581,7 @@ def compile-repl _elf
 
     'repl init-aot  'jit-compile enqueue
     main_lat
-    begin dup while dup 32 add @ { dup | enqueue | drop } @ repeat drop
+    begin dup while dup 16 add enqueue d-link repeat drop
     0 begin dup 16 lt while dup c_ops@ enqueue 1 add repeat drop
     0 begin dup rget lt while dup 2 mul 1 add c_hooks@ enqueue 1 add repeat drop
     drain-wl  resolve-fix

@@ -2,6 +2,7 @@
 # Stage 2a: 13-symbol bootstrap (fits in Stage 1's 16-u64 MPH table at u4 768, page 3)
 # Symbols: subtract equal over emitu literal open bar close repeat token hash lookup register
 # Page 2 header slots: 512=entry, 528=dp, 544=state, 560=latest, 576=lastc, 592=evalv, 608=hi, 624=this, 640=vtop.
+# Dict entry = 1-u64 node (16-u4 aligned): u4 0=flags, u4 1=0 (node n), u4 2..5=link>>4, u4 6..15=hash (40-bit); xt=entry+16.
 
 =subtract ,dup ,nand ,111 ,add ,add ,exit
 =equal    :subtract ,110 ,swap ,lt ,dup ,nand ,exit
@@ -44,38 +45,36 @@
             ,swap ,112 ,add ,swap
             ,fromr
         !repeat
-    ,drop ,swap ,drop ,exit
+    ,drop ,swap ,drop ,1b0ffffffffff ,nand ,dup ,nand ,exit
 
 =lookup
     :hash ,tor ,13230 ,get ,0
     !open
         ,dup !bar
-            !open ,dup ,1230 ,add ,get ,0 ,112 :equal ,dup ,nand !bar
-                !open ,dup ,1210 ,add ,get ,0 ,fromr ,dup ,tor :equal !bar
+            !open ,dup ,get ,1 ,112 :equal ,dup ,nand !bar
+                !open ,dup ,116 ,add ,9a ,fromr ,dup ,tor :equal !bar
                     ,fromr ,drop ,exit
                 !close
             !close
-            ,get ,0
+            ,112 ,add ,get ,4 ,dup ,add ,dup ,add ,dup ,add ,dup ,add
         !repeat
     ,fromr ,drop ,exit
 
 =register
     :token :hash
     ,13210 ,get ,0 ,120f ,add ,120f ,dup ,nand ,nand ,dup ,nand
-    ,dup ,1240 ,add ,13210 ,put ,0
+    ,dup ,1210 ,add ,13210 ,put ,0
     ,tor
-    ,13230 ,get ,0 ,fromr ,dup ,tor ,put ,0
-    ,fromr ,dup ,tor ,1210 ,add ,put ,0
-    ,fromr ,dup ,tor ,1230 ,add ,put ,0
-    !open ,dup ,110 :equal !bar ,drop ,fromr ,dup ,tor ,1240 ,add !close
-    ,fromr ,dup ,tor ,1220 ,add ,put ,0
+    ,fromr ,dup ,tor ,put ,0
+    ,fromr ,dup ,tor ,put ,1
+    ,13230 ,get ,0 ,114 ,shr ,fromr ,dup ,tor ,112 ,add ,put ,4
     ,fromr ,13230 ,put ,0 ,exit
 
 !open
     !open :over :over :lookup ,dup !bar
         ,tor ,drop ,drop ,fromr
-        ,dup ,1220 ,add ,get ,0
-        !open ,swap ,1230 ,add ,get ,0 ,111 :equal ,13220 ,get ,0 ,110 :equal ,dup ,nand ,swap ,dup ,nand ,nand !bar
+        ,dup ,1210 ,add
+        !open ,swap ,get ,1 ,111 :equal ,13220 ,get ,0 ,110 :equal ,dup ,nand ,swap ,dup ,nand ,nand !bar
             ,exec ,exit
         !close
         ,dup ,get ,1
@@ -95,51 +94,51 @@
     !close
     ,drop ,drop ,123f ,112 ,sys ,120a ,112 ,sys ,110 ,13220 ,put ,0 ,exit
 
-0 0 !register put ,put ,0 ,exit
+0 !register put ,put ,0 ,exit
 
-0 0 !register def       ,110 ,112 :register ,111 ,13220 ,put ,0 ,exit
-0 1 !register end       ,110 :emitu ,110 ,13230 ,get ,0 ,1230 ,add ,put ,0 ,110 ,13220 ,put ,0 ,exit
-0 1 !register immediate ,111 ,13230 ,get ,0 ,1230 ,add ,put ,0 ,exit
-0 1 !register exit      ,110 :emitu ,exit
+0 !register def       ,112 :register ,111 ,13220 ,put ,0 ,exit
+1 !register end       ,110 :emitu ,110 ,13230 ,get ,0 ,put ,1 ,110 ,13220 ,put ,0 ,exit
+1 !register immediate ,111 ,13230 ,get ,0 ,put ,1 ,exit
+1 !register exit      ,110 :emitu ,exit
 
-token    0 !register word
-hash     0 !register hash
-lookup   0 !register find
-register 0 !register reg
-emitu    0 !register emitu4
-literal  0 !register lit24
-subtract 0 !register sub
-equal    0 !register eq
-over     0 !register over
-open     1 !register begin
-bar      1 !register while
-repeat   1 !register repeat
+0 !register word    :token ,exit
+0 !register hash    :hash ,exit
+0 !register find    :lookup ,exit
+0 !register reg     :register ,exit
+0 !register emitu4  :emitu ,exit
+0 !register lit24   :literal ,exit
+0 !register sub     :subtract ,exit
+0 !register eq      :equal ,exit
+0 !register over    :over ,exit
+1 !register begin   :open ,exit
+1 !register while   :bar ,exit
+1 !register repeat  :repeat ,exit
 
-0 0 !register exec    ,exec     ,exit
-0 0 !register dup     ,dup      ,exit
-0 0 !register drop    ,drop     ,exit
-0 0 !register swap    ,swap     ,exit
-0 0 !register tor     ,tor      ,exit
-0 0 !register fromr   ,fromr    ,exit
-0 0 !register get     ,get ,0   ,exit
-0 0 !register getu4   ,get ,1   ,exit
-0 0 !register getu8   ,get ,2   ,exit
-0 0 !register putu4   ,put ,1   ,exit
-0 0 !register putu8   ,put ,2   ,exit
-0 0 !register patch24 ,put ,6   ,exit
-0 0 !register add     ,add      ,exit
-0 0 !register nand    ,nand     ,exit
-0 0 !register shr     ,shr      ,exit
-0 0 !register lt      ,lt       ,exit
-0 0 !register sys     ,sys      ,exit
+0 !register exec    ,exec     ,exit
+0 !register dup     ,dup      ,exit
+0 !register drop    ,drop     ,exit
+0 !register swap    ,swap     ,exit
+0 !register tor     ,tor      ,exit
+0 !register fromr   ,fromr    ,exit
+0 !register get     ,get ,0   ,exit
+0 !register getu4   ,get ,1   ,exit
+0 !register getu8   ,get ,2   ,exit
+0 !register putu4   ,put ,1   ,exit
+0 !register putu8   ,put ,2   ,exit
+0 !register patch24 ,put ,6   ,exit
+0 !register add     ,add      ,exit
+0 !register nand    ,nand     ,exit
+0 !register shr     ,shr      ,exit
+0 !register lt      ,lt       ,exit
+0 !register sys     ,sys      ,exit
 
-0 0 !register repl
+0 !register repl
     !open
         :token !open ,dup ,110 :equal !bar ,drop ,drop ,exit !close
         ,13250 ,get ,0 ,exec
         ,111 !bar
     !repeat
-=repeat ,13250 ,put ,0 ,13230 ,get ,0 ,1220 ,add ,get ,0 ,dup ,13200 ,put ,0 ,tor ,exit
+=repeat ,13250 ,put ,0 ,13230 ,get ,0 ,1210 ,add ,dup ,13200 ,put ,0 ,tor ,exit
 !repeat
 
 def not    dup nand end
@@ -208,8 +207,8 @@ end
 def eval0
     { over over find dup |
         tor drop drop fromr
-        dup 2 shl4 add get
-        { swap 3 shl4 add get 1 eq | exec | compex } exit
+        dup 1 shl4 add
+        { swap getu4 1 eq | exec | compex } exit
     } drop
     { over over decnum |
         tor drop drop fromr
@@ -217,7 +216,7 @@ def eval0
     }
     drop drop 4 shl4 1 sub 2 sys 9 1 add 2 sys 0 state put
 end
-latest get 2 shl4 add get evalv put
+latest get 1 shl4 add evalv put
 
 def rot    tor swap fromr swap end
 def rget   fromr fromr dup tor swap tor end
@@ -255,14 +254,14 @@ def emitlit
 end
 
 def here   dp get end
-def const  align here 64 add 0 reg emitlit 0 emitu4 end
+def const  0 reg emitlit 0 emitu4 end
 
 576 const lastc
 608 const hi
 624 const this
 640 const vtop
 
-def recurse latest get 32 add get emitlit 3 emitu4 end immediate
+def recurse latest get 16 add emitlit 3 emitu4 end immediate
 
 def #
     { lastc get 10 eq | exit }
@@ -320,7 +319,7 @@ def align-s  1 swap shl 1 sub dup dp get add swap not and dp put end
 def allot    dp get add dp put end
 def alloc    dup align-s shl here swap allot end
 def var      1 u64 alloc const end
-def bind     align here 64 add 0 reg swap emitlit emitlit 3 emitu4 0 emitu4 end
+def bind     0 reg swap emitlit emitlit 3 emitu4 0 emitu4 end
 
 1 21 shl const heap-end
 heap-end hi put
@@ -334,7 +333,7 @@ end
 
 def marker
     here latest get hi get
-    align here 64 add 0 reg
+    0 reg
     emitlit hi     emitlit 10 emitu4 0 emitu4
     emitlit latest emitlit 10 emitu4 0 emitu4
     emitlit dp     emitlit 10 emitu4 0 emitu4
@@ -371,19 +370,23 @@ def number
     }
 end
 
-def suffix 3 latest get 48 add put end immediate
+def suffix 3 latest get putu4 end immediate
 def @ get end suffix
 def ! put end suffix
 
 0 vtop put
 
+1 40 shl 1 sub const hmask
+def d-link  @ 36 shr 1048560 and end
+def d-hash  @ hmask and end
+
 def find-in
     swap tor
     begin dup while
-        { dup 48 add get 2 eq zeq |
-            { dup 16 add get rget eq | fromr drop exit }
+        { dup getu4 2 eq zeq |
+            { dup d-hash rget eq | fromr drop exit }
         }
-        get
+        d-link
     repeat
     fromr drop
 end
@@ -408,20 +411,20 @@ end
 def eval1
     { over over sfind dup |
         tor drop drop fromr
-        dup 32 add get
-        { swap 48 add get 1 eq | exec | compex } -1 exit
+        dup 16 add
+        { swap getu4 1 eq | exec | compex } -1 exit
     } drop
     { dup 1 gt |
         { over over 1 shl add 2 sub 1 sfind dup |
-            { dup 48 add get 3 eq |
-                32 add get tor 1 sub
+            { dup getu4 3 eq |
+                16 add tor 1 sub
                 { recurse | fromr compex -1 exit }
                 fromr drop 0 exit
             }
         } drop
         { over getu8 39 eq |
             { swap 2 add swap 1 sub sfind dup |
-                32 add get { state get | emitlit } -1 exit
+                16 add { state get | emitlit } -1 exit
             } drop
             63 emit 10 emit 0 state put 0 exit
         }
@@ -445,7 +448,7 @@ def eval2
     eval1 drop
 end
 
-latest get 32 add get evalv put
+latest get 16 add evalv put
 
 def node-init  0 over ! swap over 1 add putu4 end
 def node       dup 1 add u64 alloc  node-init end
@@ -491,7 +494,7 @@ end
 def v-toggle   { dup getu4 | v-leave | v-enter } end
 def vocab
     3 node  0 over 16 add !  0 over 32 add !  0 over 48 add !
-    align here 64 add 1 reg  emitlit 'v-toggle emitlit 3 emitu4 0 emitu4
+    1 reg  emitlit 'v-toggle emitlit 3 emitu4 0 emitu4
 end
 
 def print
@@ -602,31 +605,327 @@ def s"
     { state@ | rot here swap patch24 swap emitlit emitlit }
 end immediate
 
-def unhash
-    dup 0 tor
-    begin dup 1 gt while
-        127 udivmod swap { dup 33 lt |
-            drop drop begin fromr zeq until
-            '< emit 16 emithex '> emit 32 emit exit
+vocab _uh _uh
+0xf7efdfbf7f const inv127
+1 36 shl const lim36
+512 const maxn
+8 u64 alloc const tbuf
+16 u64 alloc const p127
+16 u64 alloc const ip127
+{ 1 0 begin dup 16 lt while over over u64 shl p127 add ! swap 127 mul swap 1 add repeat drop drop } exec
+{ 1 0 begin dup 16 lt while over over u64 shl ip127 add ! swap inv127 mul hmask and swap 1 add repeat drop drop } exec
+def pow@   u64 shl p127 add @ end
+def ipow@  u64 shl ip127 add @ end
+
+15 node const _st
+1 field u_kh   2 field u_ks   3 field u_kn
+4 field u_sh   5 field u_sv   6 field u_ss   7 field u_sn
+8 field u_bp   9 field u_len  10 field u_h
+11 field u_sa  12 field u_sl  13 field u_hp  14 field u_d  15 field u_pl
+
+def lo?     dup 'a lt zeq swap 'z gt zeq and end
+def dig?    dup '0 lt zeq swap '9 gt zeq and end
+def alnum?  dup lo? swap dig? or end
+def idch?   dup alnum? swap '- eq or end
+def badch?  dup 33 lt swap dup 'A lt zeq swap 'Z gt zeq and or end
+
+def ident?
+    0 tor
+    begin dup while
+        over getu8 fromr
+        { dup zeq | drop { lo? | 1 | 0 }
+        | { dup 1 eq | drop { dup lo? | drop 1 | { dup '- eq | drop 2 | { dig? | 3 | 0 } } }
+        | { dup 2 eq | drop { lo? | 1 | 0 }
+        | drop { dig? | 3 | 0 } } } }
+        { dup zeq | drop drop drop 0 exit }
+        tor swap 2 add swap 1 sub
+    repeat
+    drop drop fromr dup 1 eq swap 3 eq or
+end
+
+def bcopy
+    begin dup while
+        tor over getu8 over putu8
+        2 add swap 2 add swap fromr 1 sub
+    repeat drop drop drop
+end
+
+def val40
+    0 tor
+    begin dup while
+        over getu8 fromr 127 mul add hmask and tor
+        swap 2 add swap 1 sub
+    repeat drop drop fromr
+end
+
+def has-seg?
+    tor 0
+    begin dup u_sn@ lt while
+        { dup u64 shl u_sh@ add @ rget eq | drop fromr drop -1 exit }
+        1 add
+    repeat drop fromr drop 0
+end
+
+def add-seg
+    { dup zeq over 15 gt or | drop drop exit }
+    over over begin dup while
+        { over getu8 alnum? zeq | drop drop drop drop exit }
+        swap 2 add swap 1 sub
+    repeat drop drop
+    over over hash { dup has-seg? | drop drop drop exit }
+    { u_sn@ maxn lt zeq | drop drop drop exit }
+    u_sn@ u64 shl swap over u_sh@ add ! tor
+    over over val40 rget u_sv@ add !
+    swap 16 shl or fromr u_ss@ add !
+    u_sn@ 1 add u_sn!
+end
+
+def find-known
+    tor 0
+    begin dup u_kn@ lt while
+        { dup u64 shl u_kh@ add @ rget eq |
+            u64 shl u_ks@ add @ dup 16 shr swap 65535 and fromr drop -1 exit
         }
+        1 add
+    repeat drop fromr drop 0
+end
+
+def add-known
+    { u_kn@ maxn lt zeq | drop drop drop exit }
+    rot { dup find-known | drop drop drop drop drop exit }
+    u_kn@ u64 shl u_kh@ add !
+    u_bp@ over 1 shl over add u_bp!
+    swap dup tor over tor bcopy fromr fromr
+    over 16 shl over or u_kn@ u64 shl u_ks@ add !
+    u_kn@ 1 add u_kn!
+    begin dup while '- s-split add-seg repeat drop drop
+end
+
+def try-direct
+    { dup lim36 lt zeq | drop 0 exit }
+    0 tor
+    begin dup 1 gt while
+        127 udivmod swap
+        { dup badch? | drop drop begin fromr zeq until 0 exit }
         tor
     repeat
-    { 1 eq |
-        drop begin fromr dup while emit repeat drop
-    |
-        begin fromr zeq until
-        '< emit 16 emithex '> emit
+    { 1 eq zeq | begin fromr zeq until 0 exit }
+    0 begin fromr dup while
+        over 1 shl tbuf add putu8 1 add
+    repeat drop
+    { dup | -1 | drop 0 }
+end
+
+def lookup-or-direct
+    { dup find-known |
+        rot drop dup tor tbuf swap bcopy fromr -1 exit
     }
-    32 emit
+    try-direct
+end
+
+def peel-rem
+    u_len!
+    begin dup while
+        1 sub tor 127 udivmod swap
+        { dup idch? zeq | drop drop fromr drop 0 exit }
+        rget 1 shl u_len@ add putu8
+        fromr
+    repeat drop zeq
+end
+
+def peel-after
+    dup pow@ dup tor
+    u_hp@ mul u_h@ swap sub hmask and
+    begin dup rget lt while
+        { over over swap u_pl@ 1 shl tbuf add peel-rem |
+            { u_pl@ |
+                u_sa@ tbuf u_sl@ bcopy
+                { u_d@ | '- u_sl@ 1 shl tbuf add putu8 }
+            }
+            over u_pl@ add { tbuf over ident? | tor drop drop fromr fromr drop -1 exit }
+            drop
+        }
+        hmask 1 add add
+    repeat drop drop fromr drop 0
+end
+
+def try-carry   swap u_h! 1 u_hp! 0 u_pl! peel-after end
+def try-carry6  6 try-carry end
+def try-carry7  7 try-carry end
+
+def try-digits
+    u_h!
+    0 begin dup 10 lt while
+        u_h@ over '0 add sub hmask and 1 ipow@ mul hmask and
+        { lookup-or-direct |
+            { dup 64 lt |
+                over '0 add over 1 shl tbuf add putu8
+                1 add { tbuf over ident? | swap drop -1 exit }
+            }
+            drop
+        }
+        1 add
+    repeat drop
+    0 begin dup 100 lt while
+        dup 10 udivmod '0 add swap '0 add
+        swap 127 mul add u_h@ swap sub hmask and 2 ipow@ mul hmask and
+        { lookup-or-direct |
+            { dup 63 lt |
+                tor dup 10 udivmod '0 add swap '0 add
+                rget 1 add 1 shl tbuf add putu8
+                rget 1 shl tbuf add putu8
+                fromr 2 add { tbuf over ident? | swap drop -1 exit }
+            }
+            drop
+        }
+        1 add
+    repeat drop 0
+end
+
+def peel-suf
+    u_d!
+    { u_d@ | '- u_sl@ pow@ mul u_hp@ add hmask and u_sl@ 1 add
+    | u_hp@ u_sl@ }
+    tor u_h@ swap sub hmask and rget ipow@ mul hmask and
+    { lookup-or-direct |
+        { dup rget add 65 lt |
+            { u_d@ | '- over 1 shl tbuf add putu8 }
+            u_sa@ over { u_d@ | 1 add } 1 shl tbuf add u_sl@ bcopy
+            fromr add { tbuf over ident? | -1 exit } drop 0 exit
+        }
+        drop
+    }
+    fromr drop 0
+end
+
+def try-suffix
+    u_h! 0
+    begin dup u_sn@ lt while
+        dup u64 shl
+        dup u_sv@ add @ u_hp!
+        u_ss@ add @ dup 16 shr u_sa! 65535 and u_sl!
+        { -1 peel-suf | swap drop -1 exit }
+        { 0 peel-suf | swap drop -1 exit }
+        1 add
+    repeat drop 0
+end
+
+def peel-pre
+    u_d!
+    { u_d@ | u_hp@ 127 mul '- add hmask and u_hp! u_sl@ 1 add u_pl!
+    | u_sl@ u_pl! }
+    1 begin dup 7 lt while
+        { dup u_pl@ add 65 lt |
+            { dup peel-after | swap drop -1 exit }
+        }
+        1 add
+    repeat drop 0
+end
+
+def try-prefix
+    u_h! 0
+    begin dup u_sn@ lt while
+        dup u64 shl
+        dup u_sh@ add @ u_hp!
+        u_ss@ add @ dup 16 shr u_sa! 65535 and u_sl!
+        { 0 peel-pre | swap drop -1 exit }
+        { -1 peel-pre | swap drop -1 exit }
+        1 add
+    repeat drop 0
+end
+
+4 node const _checkers
+_checkers {
+    'try-carry6 node-push
+    'try-digits node-push
+    'try-suffix node-push
+    'try-prefix node-push
+} with
+
+def solve-one
+    tor 1
+    begin dup _checkers node-cap lt while
+        { over over u64 shl _checkers add @ exec |
+            tor drop drop fromr fromr drop -1 exit
+        }
+        1 add
+    repeat drop
+    { fromr | try-carry7 | drop 0 }
+end
+
+def solve-phase
+    tor
+    begin
+        0 latest@
+        begin dup while
+            { dup getu4 2 eq zeq |
+                dup d-hash
+                { dup find-known | drop drop drop
+                | { dup rget solve-one | tbuf swap add-known swap 1 add swap | drop } }
+            }
+            d-link
+        repeat drop
+    while repeat
+    fromr drop
+end
+
+def solve-dict
+    maxn u64 talloc u_kh!  maxn u64 talloc u_ks!  0 u_kn!
+    maxn u64 talloc u_sh!  maxn u64 talloc u_sv!  maxn u64 talloc u_ss!  0 u_sn!
+    1024 u64 talloc u_bp!
+    latest@
+    begin dup while
+        { dup getu4 2 eq zeq |
+            dup d-hash { dup try-direct | tbuf swap add-known | drop }
+        }
+        d-link
+    repeat drop
+    0 solve-phase
+    -1 solve-phase
+end
+_uh
+
+def unhash
+    _uh
+    { dup try-direct |
+        swap drop tbuf swap s-type 32 emit exit
+    }
+    hi@ tor _st { |
+        tor solve-dict
+        { rget find-known |
+            fromr drop s-type
+        |
+            { rget 0 solve-one |
+                fromr drop tbuf swap s-type
+            |
+                { rget -1 solve-one |
+                    fromr drop tbuf swap s-type
+                |
+                    fromr '< emit 10 emithex '> emit
+                }
+            }
+        }
+    } with fromr hi!
+    _uh 32 emit
 end
 
 def words
-    latest@
-    begin dup while
-        { dup 48 add @ 2 eq zeq | dup 16 add @ unhash }
-        @
-    repeat
-    drop 10 emit
+    _uh
+    hi@ tor _st { |
+        solve-dict
+        latest@
+        begin dup while
+            { dup getu4 2 eq zeq |
+                dup d-hash { dup find-known |
+                    rot drop s-type 32 emit
+                |
+                    '< emit 10 emithex '> emit 32 emit
+                }
+            }
+            d-link
+        repeat drop
+    } with fromr hi!
+    _uh 10 emit
 end
 
 def save-rom

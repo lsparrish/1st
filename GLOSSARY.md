@@ -169,14 +169,15 @@ All control-flow words are immediate.
 
 ## 8. Compiler, Dictionary, Markers & REPL
 
-Dictionary entries occupy 4 `u64`s (64 `u4`s: `+0` link, `+16` hash, `+32` xt, `+48` flags; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
+Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 0`=flags, `u4 1`=`0` node slot count, `u4 2..5`=16-bit `link >> 4`, `u4 6..15`=40-bit `hash`; implicit `xt = entry + 16`; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
 
 | Word | Stack Effect | Description |
 |---|---|---|
 | `word` | `( -- addr len )` | Read next whitespace-delimited token as `len` packed `u8`s at `here + 256` (`len == 0` on EOF) |
-| `hash` | `( addr len -- h )` | Case-insensitive 64-bit hash (`h = h * 127 + c`, `seed = 1`) |
-| `reg` | `( xt flags -- )` (`<name>`) | Read next word, hash it, and register 4-`u64` dictionary entry |
+| `hash` | `( addr len -- h )` | Case-insensitive 40-bit hash (`(h * 127 + c) & 0xffffffffff`, `seed = 1`) |
+| `reg` | `( flags -- )` (`<name>`) | Read next word, hash it, and register 1-`u64` node dictionary entry (`xt = entry + 16`) |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
+| `d-link` / `d-hash` | `( entry -- val )` | Extract `u64`-aligned `link` or 40-bit `hash` from a 1-`u64` dictionary node |
 | `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
