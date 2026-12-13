@@ -247,12 +247,8 @@ def next-u4    c_ip@ dup 1 add c_ip! getu4 end
 def next-w     next-u4 { dup zeq | drop 16 } end
 
 def dec-lit
-    next-w 0 over
+    next-w 0 swap
     begin dup while 1 sub tor 4 shl next-u4 or fromr repeat drop
-    swap { dup 16 lt |
-        4 mul tor
-        { dup 1 rget 1 sub shl and | -1 fromr shl or | fromr drop }
-    | drop }
 end
 
 def add-fix

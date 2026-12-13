@@ -4,13 +4,12 @@ A self-hosting, 64-bit `u4`-stream Forth and x86-64 ELF64 compiler/JIT in four f
 
 ## Overview
 
-`1st` bootstraps from a small (<120-line) ISO C11 VM ([vm.c](vm.c)) through a three-stage Forth tower ([1st.4th](1st.4th)), regenerates its own Stage 1 hex seed ([stage1.4th](stage1.4th)), and compiles itself into a standalone, self-compiling x86-64 Linux ELF64 JIT binary ([elf64.4th](elf64.4th)).
+`1st` bootstraps from a small (<120-line) ISO C11 VM ([vm.c](vm.c)) through a self-regenerating three-stage Forth tower ([1st.4th](1st.4th)) and compiles itself into a standalone, self-compiling x86-64 Linux ELF64 JIT binary ([elf64.4th](elf64.4th)).
 
 | File | Role |
 |---|---|
 | [vm.c](vm.c) | 16-opcode, 64-bit `u4`-stream VM (`HEAP = 131072` `u64`s, `STACK = 1024`) |
-| [1st.4th](1st.4th) | Stage 1 (compact hex seed) → Stage 2 (bootstrap Forth) → Stage 3 (64-bit stdlib, strings, temp lambdas, scoping, suffixes) |
-| [stage1.4th](stage1.4th) | Pure-Forth assembler that regenerates line 1 of [1st.4th](1st.4th) byte-for-byte |
+| [1st.4th](1st.4th) | `hexboot` (lines 1–8, pure hex) → `gvboot` (lines 9–17, `g–v` stream) → `hext` (lines 18–90, `0–9a–v` + `w`/`x`/`z` 1-`u64` node dict) → Stage 2/3 Forth (64-bit stdlib, `tri` jumps, vocabularies, `unhash`, suffixes) |
 | [elf64.4th](elf64.4th) | Unified x86-64 ELF64 AOT compiler, SysV C FFI builder, and self-compiling JIT |
 | [test.sh](test.sh) | End-to-end build, fixed-point, AOT, FFI, and fault verification suite |
 
@@ -35,14 +34,14 @@ cc -O2 -Wall -Wextra -Wpedantic -Werror -std=c11 vm.c -o vm
 { cat elf64.4th; printf '\ncompile-repl\n'; } | ./vm repl.rom > repl
 chmod +x repl
 
-# 4. Run interactively or pipe Forth source
-./repl
+# 4. Run interactively, pass source files (read in order before stdin), or pipe Forth source
+./repl [file.4th ...]
 ```
 
 ### Fixed-Point Checks
 
-`1st` verifies three fixed points in [test.sh](test.sh):
-1. **Stage 1 fixed point**: Both `./vm repl.rom < stage1.4th` and `./repl < stage1.4th` emit line 1 of [1st.4th](1st.4th) byte-for-byte.
+`1st` verifies four fixed points in [test.sh](test.sh):
+1. **Bootstrap fixed points (`hexboot` & `gvboot`)**: Both `./vm repl.rom` and `./repl` regenerate lines 1–8 (`hexboot`) and lines 9–17 (`gvboot`) of [1st.4th](1st.4th) byte-for-byte.
 2. **ROM fixed point**: Both `printf 'save-rom\n' | ./vm repl.rom` and `printf 'save-rom\n' | ./repl` emit a byte-identical `repl.rom`.
 3. **Self-compiling JIT fixed point**: `{ cat elf64.4th; printf '\ncompile-repl\n'; } | ./repl` emits a byte-identical `./repl` binary.
 
@@ -55,7 +54,7 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 | `u4` | Name | Stack Effect | Semantics |
 |---|---|---|---|
 | `0x0` | `exit` | `( -- )` | Pop return stack into `ip` |
-| `0x1` | `lit` | `( -- x )` | Read `w = next_u4` (`0 -> 16`) `u4`s MSB-first, sign-extend from `4*w` bits |
+| `0x1` | `lit` | `( -- x )` | Read `w = next_u4` (`0 -> 16`) `u4`s MSB-first, zero-extended |
 | `0x2` | `zbranch` | `( cond target -- )` | Jump to `u4` `target` if `cond == 0` |
 | `0x3` | `exec` | `( target -- )` | Push `ip` to return stack, jump to `target` (`0` halts) |
 | `0x4` | `dup` | `( x -- x x )` | Duplicate top of data stack |
@@ -75,16 +74,27 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 
 `vm.c` has a single loader: it packs hex `u4`s into `mem[0..]` until the first non-hex delimiter byte (typically `\n`), starts executing at `u4` address `0`, and feeds the rest of the stream (then `stdin` after EOF) to `sys 1`.
 
-- `mem[0..31]` (`0..511`): Bootloader zone (Stage 1 hex reader in `1st.4th`, or assembled binary-read loop in `repl.rom`)
+- `mem[0..31]` (`0..511`): Bootloader zone (64-u4 `hexboot` loader stub in `1st.4th`, or assembled binary-read loop in `repl.rom`)
 - `mem[32..47]` (`512..767`, page 2): System header page (`512` `entry`, `528` `dp`, `544` `state`, `560` `latest`, `576` `lastc`, `592` `evalv`, `608` `hi`, `624` `this`, `640` `vtop`)
-- `mem[48..63]` (`768..1023`, page 3): Stage 1's 16-`u64` MPH `symbol-table` during Stage 2a, reused as the default `node0` page in Stage 3 (Stage 2 begins at `1024`, page 4)
+- `mem[48..63]` (`768..1023`, page 3): Default `node0` page in Stage 3 (`hexboot` body loads at `1024`, page 4)
 - `here + 256` (`pad`): Scratch buffer for `word` (packed `u8` bytes, 2 `u4`s each)
 
-### Bootstrap Tower ([1st.4th](1st.4th) & [stage1.4th](stage1.4th))
+### Bootstrap Tower ([1st.4th](1st.4th))
 
-1. **Stage 1 (line 1 of `1st.4th`)**: A compact hex reader/assembler loaded at `u4` `0`. [stage1.4th](stage1.4th) discovers minimal perfect hash seeds (`h & 15`) at assembly time for both the 16 VM primitives (packed into a single `u64` `opcode-table` constant) and the Stage 2 bootstrap symbols (stored in a 16-`u64` `symbol-table` at `768` (page 3)), while the 6 single-character prefixes (`!`, `#`, `,`, `:`, `=`, `@`) dispatch through a single 14-`u4` prefix table indexed by `char & 7`, `,` streams lowercase hex `u4`s or emits primitives, and `:name` compiles 16-bit calls.
+1. **Stage 1 (`hexboot`, `gvboot`, and `hext`, lines 1–90 of `1st.4th`)**: Each section is named for the encoding it is written in. `hexboot` (lines 1–8, pure hex) starts with a 64-`u4` loader stub on line 1 that ignores non-hex and loads the 446-`u4` dual-mode `0–9a–v` engine (lines 2–8) into `1024..1470`. Its dispatch rule is `state == mode` executes and `state != mode` compiles (`0–9a–f` is `mode 0`, `g–v` is `mode 1`). With `state = 0`, `gvboot` (lines 9–17) uses hex `1321090` (`dp @`) to push its entry address, `g–v` to compile its body into `1470..`, and hex `3` (`exec`) to jump into it. `gvboot` then flips `state = 1` (so `0–9a–f` compiles and `g–v` executes) and installs the `hext` reader (`0–9a–v` + `w`/`x`/`z` over the 1-`u64` node dictionary), which compiles lines 18–90 up to `xrepl`. Both `hexboot` (lines 1–8) and `gvboot` (lines 9–17) are regenerated byte-for-byte from readable Forth inside [1st.4th](1st.4th).
 2. **Stage 2**: Bootstraps plain Forth (`def`/`end`, unified `{ cond | then | else }` / `{ | body }` inline-jump triples, `begin`/`while`/`repeat`/`until`/`again`, 1-`u64` node dictionary entries) and installs `compex`, which automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
-3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `s"` strings, `talloc` top-down scratch with `marker` rollback, flexible `u64`-aligned `n`-slot nodes (`node`/`tnode`, `$1`..`$f`), 1-`u64` relative `tri` jumps (`tri!`/`tri@`/`branch`), scoped vocabularies (`vocab`), and the prefix/suffix reader (`eval2`).
+3. **Stage 3**: Upgrades the system to full 64-bit arithmetic (`shl`, `mul`, `divmod`, `slt`, `xor`), variable-width `emitlit`, `0x` hex & `'c` character literals, `s"` strings, `talloc` top-down scratch with `marker` rollback, flexible `u64`-aligned `n`-slot nodes (`node`/`tnode`, `$1`..`$f`), 1-`u64` relative `tri` jumps (`tri!`/`tri@`/`branch`/`jump`), scoped vocabularies (`vocab`), hash-inverting `unhash`/`words`, and the prefix/suffix reader (`eval2`).
+
+### Unified 1-`u64` Node Header & Hash-Only Dictionary
+
+Every `u64`-aligned node and dictionary entry shares a 16-`u4` (64-bit) header layout:
+
+- `u4 0`: `flags` (dictionary: `0` normal, `1` immediate, `2` hidden, `3` suffix) or `focus`/state (`node-push`/`node-pop`, `vocab`)
+- `u4 1`: inline slot count `n` (`0..15` trailing `u64` payload slots)
+- `u4 2..5`: 16-bit `link >> 4` (for `u64`-aligned links; persistent dictionary chains and optional node links)
+- `u4 6..15`: 40-bit name `hash` (`(h * 127 + c) & 0xffffffffff`, case-insensitive)
+
+Dictionary entries are `n = 0` nodes immediately followed by their bytecode (`xt = entry + 16`). No name strings are stored in dictionary headers; instead, `unhash` and `words` (`_uh` in `1st.4th`) recover names by inverting the 40-bit rolling hash via modular inverse (`inv127`) and segment peeling.
 
 ## Prefix & Suffix Grammar
 
@@ -116,6 +126,8 @@ Load user programs *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4
 - `rbx`: VM `mem` base (`mem[0..131071]`)
 - `r15`: `BC_MAP` base (32-bit native VA per `u4` address; `o_put` zeros entries on self-modifying writes)
 - `rsp`: Native return stack (16-byte aligned across SysV C FFI calls)
+
+In compiled ELF64 binaries, `o_get`/`o_put` use dual addressing: `addr < 0x4000000` (`va`) indexes `u4` offsets from `rbx` (`mem`, extending past `HEAP_U4` into `BC_MAP` and JIT arenas with no bounds check), while `addr >= 0x4000000` dereferences a raw 64-bit native virtual address (ignoring width). The standalone `./repl` also accepts optional source file paths on the command line, reading each in order (with a synthetic `\n` at EOF) before falling back to `stdin`.
 
 ### AOT Compilation Example
 

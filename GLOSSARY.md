@@ -13,7 +13,7 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 | Op | Word | Stack Effect | Description |
 |---|---|---|---|
 | `0x0` | `exit` | `( -- )` `R:( ret -- )` | Pop return stack into `ip` |
-| `0x1` | *(lit)* | `( -- x )` | Push `w = next_u4` (`0 -> 16`) `u4`s MSB-first, sign-extended to 64 bits |
+| `0x1` | *(lit)* | `( -- x )` | Push `w = next_u4` (`0 -> 16`) `u4`s MSB-first, zero-extended to 64 bits |
 | `0x2` | *(zbranch)* | `( cond target -- )` | Set `ip = target` if `cond == 0` |
 | `0x3` | `exec` | `( xt -- )` `R:( -- ret )` | Call `u4` address `xt` (`0` halts VM) |
 | `0x4` | `dup` | `( a -- a a )` | Duplicate TOS |
@@ -169,7 +169,7 @@ All control-flow words are immediate.
 
 ## 8. Compiler, Dictionary, Markers & REPL
 
-Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 0`=flags, `u4 1`=`0` node slot count, `u4 2..5`=16-bit `link >> 4`, `u4 6..15`=40-bit `hash`; implicit `xt = entry + 16`; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix).
+Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 0`=flags, `u4 1`=`0` node slot count, `u4 2..5`=16-bit `link >> 4`, `u4 6..15`=40-bit `hash`; implicit `xt = entry + 16`; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix). Headers store hashes only (no name strings); `unhash` and `words` invert the hash.
 
 | Word | Stack Effect | Description |
 |---|---|---|
@@ -193,6 +193,7 @@ Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 
 | `slot` | `( i -- addr )` | Return address of slot `i` in `this` (`this@ + (i << 4)`) |
 | `field` / `method` | `( i -- )` (`<name>`) | Define `<name>` to address (`field`) or invoke (`method`) slot `i` of `this` |
 | `tri!` / `tri@` | `( a b c addr -- )` / `( addr shift -- target )` | Pack or resolve 3 wrapping 21-bit relative `u4` offsets in a single `u64` |
+| `jump` | `( target -- )` | Immediate computed jump / tail-call (`0 swap zbranch`) |
 | `branch` | `( cond-xt then-xt else-xt -- )` (`<name>`) | Build a 1-`u64` relative `tri` `if/then/else` node bound to `<name>` |
 | `node0` | `( -- )` | Default 16-cell root node (reuses page 3 at `768`; selects itself into `this`) |
 | `vocab` | `( -- )` (`<name>`) | Define an immediate scoped vocabulary backed by a 3-slot node; calling `<name>` toggles open/close (defining in interpret mode, searching in compile mode) |
@@ -213,7 +214,7 @@ Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 
 | `emit` | `( c -- )` | Write low byte of `c` to stdout |
 | `print` | `( n -- )` | Print signed 64-bit integer followed by a space |
 | `emithex` | `( val n -- )` | Emit `n` lowercase hex digits of `val` MSB-first |
-| `unhash` | `( h -- )` | Decode and print a dictionary hash (or `<hex>` if non-invertible) |
+| `unhash` | `( h -- )` | Invert and print a 40-bit dictionary hash via modular-inverse/segment solver (or `<hex>` if non-invertible) |
 | `words` | `( -- )` | Print all visible words in the dictionary |
 | `save-rom` | `( -- )` | Assemble and emit self-loading binary `.rom` (hex bootloader + `\n` + raw bytes from `entry` to `here`) to stdout |
 | `bye` | `( -- )` | Halt VM (`0 exec`) |
@@ -248,7 +249,7 @@ Strings are `( addr len )` spans of packed `u8` bytes (`2` `u4`s per byte). Stor
 
 ## 10. `elf64.4th` Compiler, FFI & JIT API
 
-Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` / `main_hi` and registers `marker -elf` so compiled images exclude the compiler itself.
+Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` / `main_hi` and registers `marker -elf` so compiled images exclude the compiler itself. In compiled binaries, `get`/`put` treat `addr < 0x4000000` (`va`) as `u4` offsets from `rbx` (unbounded, allowing JIT access to `BC_MAP`/JIT arenas past `HEAP_U4`) and `addr >= 0x4000000` as raw 64-bit native pointers (ignoring width). The compiled `./repl` accepts optional CLI source files (`./repl f1.4th ...`), reading each in order before falling back to `stdin`.
 
 | Word | Stack Effect | Description |
 |---|---|---|
@@ -267,16 +268,15 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ---
 
-## 11. Stage 1 Bootstrap Grammar ([stage1.4th](stage1.4th))
+## 11. Stage 1 Bootstrap (`hexboot`, `gvboot` & `hext` in [1st.4th](1st.4th))
 
-Used internally on line 1 of [1st.4th](1st.4th) (`origin = 0`). Stage 2's bootstrap symbols resolve via a 16-`u64` MPH `symbol-table` (`h & 15`) at `u4` `768` (page 3); the 16 VM primitives resolve via the `u64` `opcode-table` MPH (`h & 15`); and the 6 prefixes dispatch via a 14-`u4` prefix table (`char & 7`):
+Each Stage 1 section is named for what it is written in: `hexboot` (lines 1–8, pure hex: 64-`u4` loader stub at `origin = 0` + 446-`u4` dual-mode `0–9a–v` engine at `1024..1470`), `gvboot` (lines 9–17, `g`–`v` stream compiled at `1470..` while `state = 0`, bookended by hex `1321090` and `3` since `state == mode` executes and `state != mode` compiles), and `hext` (lines 18–90, written in the `0–9a–v` + `w`/`x`/`z` 1-`u64` node dictionary language). `gvboot` flips `state = 1` (so `0–9a–f` compiles and `g–v` executes) and parses alphanumeric tokens only (`{`, `|`, `}`, spaces, and newlines are visual guides) for `hext`:
 
-| Token Form | Action |
+| Form | Action |
 |---|---|
-| `0`..`9` | Push single digit (`0..9`) |
-| `# ...` | Line comment until `\n` or EOF |
-| `=name` | Define `name` at current `here` |
-| `1 @name` | Bind constant `name = 1` (after pushing value via `0..9` or `,1...`) |
-| `,name` / `,hex` | Emit primitive `u4` or stream raw hex `u4`s (starting with `0..9`) |
-| `:name` | Emit 16-bit call to `name` (`1 4 xxxx` + `exec`) |
-| `!name` | Execute `name` immediately (`tor exit`) |
+| `a`..`v` (outer) | Hash name and open a 1-`u64` dictionary header in `latest` |
+| `0`..`9`, `a`..`f` | Compile raw VM `u4`s directly (no primitive dictionary headers) |
+| `g`..`v` | Execute raw VM opcodes immediately |
+| `w<name>` | Look up `<name>` in `latest` and compile 16-bit call (`1 4 xxxx 3`) |
+| `x<name>` | Look up `<name>` in `latest` and execute immediately (outer or body) |
+| `z` | Emit `0` (`exit`) and close the current definition |

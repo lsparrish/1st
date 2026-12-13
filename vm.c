@@ -42,8 +42,7 @@ static void run_vm(VM *v, FILE **in) {
             u64 n, d, x = 0;
             WIDTH(n);
             for (u64 i = 0; i < n; i++) { U4(d); x = (x << 4) | d; }
-            u64 s = 1ULL << (n * 4 - 1);
-            PUSH((i64)((x ^ s) - s));
+            PUSH((i64)x);
             break;
         }
         case 0x2: /* zbr   */ POP(b); POP(a); if (!a) { if ((u64)b >= HEAP_U4) FAIL("ip OOB"); ip = (u64)b; } break;

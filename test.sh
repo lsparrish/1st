@@ -12,19 +12,24 @@ echo "[2/6] Bootstrapping repl.rom from 1st.4th and compiling standalone JIT ./r
 { cat elf64.4th; printf '\ncompile-repl\n'; } | ./vm repl.rom > repl
 chmod +x repl
 
-echo "[3/6] Verifying stage1.4th, save-rom, and self-compilation fixed points..."
-head -n 1 1st.4th > line1.tmp
-./vm repl.rom < stage1.4th > s1_vm.tmp
-./repl < stage1.4th > s1_elf.tmp
-cmp line1.tmp s1_vm.tmp
-cmp line1.tmp s1_elf.tmp
+echo "[3/6] Verifying hexboot, gvboot, save-rom, and self-compilation fixed points..."
+head -n 8 1st.4th > hex.tmp
+printf 'hexboot\n' | ./vm repl.rom > s1_vm.tmp
+printf 'hexboot\n' | ./repl > s1_elf.tmp
+cmp hex.tmp s1_vm.tmp
+cmp hex.tmp s1_elf.tmp
+sed -n '9,17p' 1st.4th > gv.tmp
+printf 'gvboot\n' | ./vm repl.rom > gv_vm.tmp
+printf 'gvboot\n' | ./repl > gv_elf.tmp
+cmp gv.tmp gv_vm.tmp
+cmp gv.tmp gv_elf.tmp
 printf 'save-rom\n' | ./vm repl.rom > rom_vm.tmp
 printf 'save-rom\n' | ./repl > rom_elf.tmp
 cmp repl.rom rom_vm.tmp
 cmp repl.rom rom_elf.tmp
 { cat elf64.4th; printf '\ncompile-repl\n'; } | ./repl > repl2.tmp
 cmp repl repl2.tmp
-rm -f line1.tmp s1_vm.tmp s1_elf.tmp rom_vm.tmp rom_elf.tmp repl2.tmp
+rm -f hex.tmp s1_vm.tmp s1_elf.tmp gv.tmp gv_vm.tmp gv_elf.tmp rom_vm.tmp rom_elf.tmp repl2.tmp
 
 echo "[4/6] Running 64-bit Forth core, hex, JIT, marker, and suffix tests..."
 out=$(./repl <<'EOF'
@@ -72,10 +77,14 @@ swap { r_op r_op r_x@ } with print  { r_op r_op r_x@ } with print
 { dup 0 sgt } { drop 1 } { } branch _sgnp
 { dup 0 slt } { drop -1 } '_sgnp branch sgn
 -9 sgn print 0 sgn print 9 sgn print
+1 u64 alloc const _tl
+{ | tor rget 42 tri@ exec 0 swap lt 21 and fromr swap tri@ jump } _tl swap bind _tloop
+{ dup 0 sgt } { 1 sub swap 1 add swap '_tloop jump } { drop } _tl tri!
+0 2000 _tloop print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 2000 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
