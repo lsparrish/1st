@@ -1,103 +1,103 @@
-1340047454135bee123f2111f4115d11824116d44b4b4bbb647a18111b411870
-13210a011013220a0111f4111b14043321404c83511014041125013210479041
-11b8a0a104c111bb012301404493411ae14046f21101110123114044934116e1
-40491211ab1101110116140449341210e1404af2111111051100111f14045131
-404b425014045131405012132209014044931404f62140435311101405053111
-011004111140449314056b241191404493112e140553213200a11404b4313201
-a111013202a1132007013200a111013201a1132007051404b434140585211014
-058a251210110641405bc2111140449374b4b4b4b1404b43b811014058e250
-1321090hhhhjiigqghhghjmmpihhhmmknkrkrkrkrkrkrkrohjkkpjrhhhvkhimh
-hjkkpjhihmuhjmhhihhghjltlilhqvvvvvvvvvvsksghhhvhjlthjnhjijgpgkhh
-mrpqoknhjkkpjhjmmhihhirpkkrkrkrkrhhghjmjkiolhihgrghhhvkhhhrhjnrn
-ikhinohjkkpjhjnqmikhimhhjkkpjhihmuhjnpsihjlthjhjihgpghhvrhhvkssk
-skhihgrhjihgqgnhhgoknqgoknhhmrqqhjijgpghhktoknhhirqkohjijgqghhhv
-khinqhjkkpjhjnopikhinnhjkkpjhjnkrikhinohjkkpjhjnjqihjksojlhhghjm
-vjilhjmiijjhhghjmvjilhjmiijhhhhjkjljhhkhjkjljhjihgknpgkhhkroqgqk
-hhjhjkjljhhghjmvjilhhghjkjljhhghjmmpilhhghjmmpilhjmiijjhhghjmmpi
-lg3
-{ sub    | 4 c 111 b b z }
-{ eq     | wsub 110 6 e 4 c z }
-{ over   | 7 4 8 6 z }
-{ emitu  | 13210 4 7 90 4 111 b 8 a0 a1 z }
-{ lit    | 111 wemitu 116 wemitu 13210 4 7 90 4 116 b 8 a0 a6 z }
-{ begin  | 13210 90 h11h3230p0q1 z }
-{ if     | 111 wemitu 116 wemitu 13210 90 4 116 b 13210 a0 112 wemitu z }
-{ then   | 13210 90 6 a6 h11h3230p0q1 z }
-{ repeat | 6 110 wlit wlit 112 wemitu 13210 90 6 a6 h11h3230p0q1 z }
+1340057545135bec123fd111f5115b118d5116b5595959996573181119511870
+13210301101322030111f51119140433d1404c8e4110140411d4013210572051
+1198303105a1119901230140449e511ac14046fd11011101231140449e5116c1
+40491d11a91101110116140449e51210c1404afd111111041100111f140451e1
+404b4d40140451e140501d1322020140449e1404f6d140435e1110140505e111
+011005111140449e14056bd5112140449e112c140553d13200311404b4e13201
+311101320231132007013200311101320131132007041404b4e5140585d11014
+058ad41210110651405bcd111140449e7595959591404b4e9811014058ed40
+1321020hhhhjiigjghhghjmmpthhhmmlnlplplplplplplpohjkkpuphhhvlhimh
+hjkkpuhihmshjmhhthhghjltltkhqvvvvvvvvvvqlqghhhvhjlthunhjijgiglhh
+mpiqolnhjkkpuhjmmhthhipiklplplplphhghjmjktokhihgpghhhvlhhhphjnrn
+tlhinohjkkpuhjnqmtlhimhhjkkpuhihmshjnpsthjlthuhjihgighhvphhvlqql
+qlhihgphjihgjgnhhgolnjgolnhhmpjqhjijgighhkrolnhhipjkohjijgjghhhv
+lhinqhjkkpuhjnoptlhinnhjkkpuhjnkrtlhinohjkkpuhjnjqthjksoukhhghjm
+vjtkhjmiiuuhhghjmvjtkhjmiiuhhhhjkjluhhkhjkjluhjihglniglhhkpojgjk
+hhuhjkjluhhghjmvjtkhhghjkjluhhghjmmptkhhghjmmptkhjmiiuuhhghjmmpt
+kge
+{ sub    | 5 a 111 9 9 z }
+{ eq     | wsub 110 6 c 5 a z }
+{ over   | 7 5 8 6 z }
+{ emitu  | 13210 5 7 20 5 111 9 8 30 31 z }
+{ lit    | 111 wemitu 116 wemitu 13210 5 7 20 5 116 9 8 30 36 z }
+{ begin  | 13210 20 h11h3230i0j1 z }
+{ if     | 111 wemitu 116 wemitu 13210 20 5 116 9 13210 30 11d wemitu z }
+{ then   | 13210 20 6 36 h11h3230i0j1 z }
+{ repeat | 6 110 wlit wlit 11d wemitu 13210 20 6 36 h11h3230i0j1 z }
 { tok |
-    xbegin 111 f 4 13240 a0
-        4 123f d xif 5 110 110 0 xthen
-        4 1221 e
-    xif 5 xrepeat
-    13210 90 13100 b 4 7 6
-    xbegin wover a2 112 b 111 f 4 13240 a0 4 1221 wsub 12df e xif xrepeat
-    5 8 4 7 wsub 111 d 8 6 z }
+    xbegin 111 f 5 13240 30
+        5 123f b xif 4 110 110 0 xthen
+        5 1221 c
+    xif 4 xrepeat
+    13210 20 13100 9 5 7 6
+    xbegin wover 32 112 9 111 f 5 13240 30 5 1221 wsub 12df c xif xrepeat
+    4 8 5 7 wsub 111 b 8 6 z }
 { hash |
     111 6
-    xbegin 4 xif
-        111 wsub 7 wover 92
-        4 1240 6 e wover 125b e c 4 c xif 1220 b xthen
-        6 4 7 4b4b4b4b4b4b4b 8 wsub b
-        6 112 b 6 8
+    xbegin 5 xif
+        111 wsub 7 wover 22
+        5 1240 6 c wover 125b c a 5 a xif 1220 9 xthen
+        6 5 7 59595959595959 8 wsub 9
+        6 112 9 6 8
     xrepeat
-    5 6 5 1affffffffff c 4 c z }
+    4 6 4 1affffffffff a 5 a z }
 { find |
-    whash 7 13230 90
-    xbegin 4 xif
-        4 91 112 weq 4 c xif
-            4 116 b 9a 8 4 7 weq xif 8 5 0 xthen
+    whash 7 13230 20
+    xbegin 5 xif
+        5 21 112 weq 5 a xif
+            5 116 9 2a 8 5 7 weq xif 8 4 0 xthen
         xthen
-        112 b 94 4b4b4b4b
+        112 9 24 59595959
     xrepeat
-    8 5 z }
+    8 4 z }
 { reg |
     wtok whash
-    13210 90 11f b 11f 4 c c 4 c
-    4 1210 b 13210 a0 7
-    110 8 4 7 a0
-    8 4 7 116 b aa
-    8 4 7 a1
-    13230 90 114 d 8 4 7 112 b a4
-    8 13230 a0 z }
-{ def  | 112 wreg 111 13220 a0 z }
-{ end  | 110 wemitu 110 13230 90 a1 110 13220 a0 h11h3230p0q1 z }
-{ imm  | 111 13230 90 a1 h11h3230p0q1 z }
+    13210 20 11f 9 11f 5 a a 5 a
+    5 1210 9 13210 30 7
+    110 8 5 7 30
+    8 5 7 116 9 3a
+    8 5 7 31
+    13230 20 114 b 8 5 7 112 9 34
+    8 13230 30 z }
+{ def  | 112 wreg 111 13220 30 z }
+{ end  | 110 wemitu 110 13230 20 31 110 13220 30 h11h3230i0j1 z }
+{ imm  | 111 13230 20 31 h11h3230i0j1 z }
 { eval |
-    wover wover wfind 4 xif
-        7 5 5 8 4 1210 b
-        6 91 111 weq 13220 90 110 weq 4 c 6 4 c c xif 3 0 xthen
-        4 91
-        4 119 wsub 112 e xif
-            wover 112 b 91 110 weq xif wemitu 111 b 91 wemitu 0 xthen
+    wover wover wfind 5 xif
+        7 4 4 8 5 1210 9
+        6 21 111 weq 13220 20 110 weq 5 a 6 5 a a xif e 0 xthen
+        5 21
+        5 112 wsub 112 c xif
+            wover 112 9 21 110 weq xif wemitu 111 9 21 wemitu 0 xthen
         xthen
-        wover 111 b 91 110 weq xif
-            4 112 6 e xif 6 5 wemitu 0 xthen
+        wover 111 9 21 110 weq xif
+            5 113 6 c xif 6 4 wemitu 0 xthen
         xthen
-        5 wlit 113 wemitu 0
-    xthen 5
-    4 111 weq xif
-        wover 92 1230 wsub
-        4 11a e xif
-            7 5 5 8 13220 90 xif wlit xthen 0
-        xthen 5
+        4 wlit 11e wemitu 0
+    xthen 4
+    5 111 weq xif
+        wover 22 1230 wsub
+        5 11a c xif
+            7 4 4 8 13220 20 xif wlit xthen 0
+        xthen 4
     xthen
-    5 5 123f 112 f 11a 112 f 110 13220 a0
-    h3230p0h210rh3250q0 z }
+    4 4 123f 112 f 11a 112 f 110 13220 30
+    h3230i0h210ph3250j0 z }
 { repl |
-    110 13220 a0
-    xbegin wtok 4 110 weq xif 5 5 0 xthen 13250 90 3 111 xif xrepeat
-    h3230p0h210rh3200q0 z }
+    110 13220 30
+    xbegin wtok 5 110 weq xif 4 4 0 xthen 13250 20 e 111 xif xrepeat
+    h3230i0h210ph3200j0 z }
 xrepl
 
 def word tok end  def emitu4 emitu end  def lit24 lit end
 def while if end imm  def exit 0 emitu4 end imm
 def prim  0 reg emitu4 0 emitu4 end
-3 prim exec   4 prim dup    5 prim drop   6 prim swap
-7 prim tor    8 prim fromr  9 0 2 sub sub prim add
-9 3 add prim nand  9 4 add prim shr  9 5 add prim lt  9 6 add prim sys
+4 prim drop   5 prim dup    6 prim swap   7 prim tor    8 prim fromr
+9 prim add    9 1 add prim nand  9 2 add prim shr  9 3 add prim lt
+9 5 add prim exec  9 6 add prim sys
 def primw 0 reg swap emitu4 emitu4 0 emitu4 end
-9 0 primw get    9 1 primw getu4   9 2 primw getu8
-9 1 add 0 primw put  9 1 add 1 primw putu4  9 1 add 2 primw putu8  9 1 add 6 primw patch24
+2 0 primw get    2 1 primw getu4   2 2 primw getu8
+3 0 primw put    3 1 primw putu4   3 2 primw putu8   3 6 primw patch24
 def shl4 dup add dup add dup add dup add end
 def immediate 1 2 shl4 3 add shl4 get putu4 end imm
 
@@ -113,10 +113,10 @@ def evalv  2 shl4 5 add shl4 end
 def {  dp get state get 0 eq 4 and 1 state put end immediate
 def |
     begin dup 4 eq while exit repeat
-    begin dup 1 eq while drop 1 emitu4 1 emitu4 0 emitu4 1 emitu4 6 emitu4 dp get dup 6 add dp put 2 emitu4 swap dp get swap patch24 2 exit repeat
+    begin dup 1 eq while drop 1 emitu4 1 emitu4 0 emitu4 1 emitu4 6 emitu4 dp get dup 6 add dp put 9 4 add emitu4 swap dp get swap patch24 2 exit repeat
     drop
-    begin dp get eq while 1 emitu4 1 emitu4 0 emitu4 1 emitu4 6 emitu4 dp get dup 6 add dp put 2 emitu4 dp get 3 exit repeat
-    1 emitu4 6 emitu4 dp get dup 6 add dp put 2 emitu4 1
+    begin dp get eq while 1 emitu4 1 emitu4 0 emitu4 1 emitu4 6 emitu4 dp get dup 6 add dp put 9 4 add emitu4 dp get 3 exit repeat
+    1 emitu4 6 emitu4 dp get dup 6 add dp put 9 4 add emitu4 1
 end immediate
 def }
     begin dup 4 eq while drop 0 emitu4 0 state put exit repeat
@@ -129,16 +129,16 @@ def compex
         exec exit
     |
         dup getu4
-        { dup 9 eq over 9 1 add eq or |
+        { dup 2 sub 2 lt |
             { over 2 add getu4 0 eq |
                 emitu4 1 add getu4 emitu4 exit
             }
-            drop lit24 3 emitu4 exit
+            drop lit24 9 5 add emitu4 exit
         }
         { over 1 add getu4 0 eq |
-            { dup 2 swap lt | swap drop emitu4 exit }
+            { dup 3 swap lt | swap drop emitu4 exit }
         }
-        drop lit24 3 emitu4
+        drop lit24 9 5 add emitu4
     }
 end
 
@@ -180,8 +180,8 @@ latest get 1 shl4 add evalv put
 def rot    tor swap fromr swap end
 def rget   fromr fromr dup tor swap tor end
 def align  dp get 15 add 15 not and dp put end
-def until  lit24 2 emitu4 end immediate
-def again  0 lit24 lit24 2 emitu4 end immediate
+def until  lit24 13 emitu4 end immediate
+def again  0 lit24 lit24 13 emitu4 end immediate
 
 def neg   not 1 add end
 def zeq   0 swap lt not end
@@ -220,7 +220,7 @@ def const  0 reg emitlit 0 emitu4 end
 624 const this
 640 const vtop
 
-def recurse latest get 16 add emitlit 3 emitu4 end immediate
+def recurse latest get 16 add emitlit 14 emitu4 end immediate
 
 def #
     { lastc get 10 eq | exit }
@@ -278,7 +278,7 @@ def align-s  1 swap shl 1 sub dup dp get add swap not and dp put end
 def allot    dp get add dp put end
 def alloc    dup align-s shl here swap allot end
 def var      1 u64 alloc const end
-def bind     0 reg swap emitlit 0 emitlit emitlit 2 emitu4 end
+def bind     0 reg swap emitlit 0 emitlit emitlit 13 emitu4 end
 
 1 21 shl const heap-end
 heap-end hi put
@@ -293,9 +293,9 @@ end
 def marker
     here latest get hi get
     0 reg
-    emitlit hi     emitlit 10 emitu4 0 emitu4
-    emitlit latest emitlit 10 emitu4 0 emitu4
-    emitlit dp     emitlit 10 emitu4 0 emitu4
+    emitlit hi     emitlit 3 emitu4 0 emitu4
+    emitlit latest emitlit 3 emitu4 0 emitu4
+    emitlit dp     emitlit 3 emitu4 0 emitu4
     0 emitu4
 end
 
@@ -434,7 +434,7 @@ def tri!
     fromr !
 end
 def tri@       over @ swap shr 0x1fffff and add 0x1fffff and end
-def jump   0 emitlit 'swap compex 2 emitu4 end immediate
+def jump   0 emitlit 'swap compex 13 emitu4 end immediate
 def branch
     1 u64 alloc dup tor tri!
     fromr { | tor rget 42 tri@ exec 0 swap lt 21 and fromr swap tri@ jump } bind
@@ -454,7 +454,7 @@ end
 def v-toggle   { dup getu4 | v-leave | v-enter } end
 def vocab
     3 node  0 over 16 add !  0 over 32 add !  0 over 48 add !
-    1 reg  emitlit 'v-toggle emitlit 3 emitu4 0 emitu4
+    1 reg  emitlit 'v-toggle emitlit 14 emitu4 0 emitu4
 end
 
 def print
@@ -558,7 +558,7 @@ def s-save
 end
 
 def s"
-    { state@ | 0 emitlit 1 emitu4 6 emitu4 here 6 allot 2 emitu4 }
+    { state@ | 0 emitlit 1 emitu4 6 emitu4 here 6 allot 13 emitu4 }
     align here 16 allot here tor 0
     begin key dup '" eq over 63 shr or zeq while emitu8 1 add repeat
     drop 0 emitu8 begin here 15 and while 0 emitu4 repeat dup rot ! fromr swap
@@ -897,9 +897,9 @@ var read-hash-pc  var find-word-pc  var outer-loop-pc
 
 def pc      here boot-origin@ sub boot-base@ add end
 def op,     'emitu4 bind end   def opw,  { | emitu4 emitu4 } bind end
-0 op, exit,  2 op, zbr,   3 op, exec,  4 op, dup,  5 op, drop,  6 op, swap,
-7 op, tor,   8 op, fromr, 9 opw, get, 10 opw, put, 11 op, add, 12 op, nand,
-13 op, shr, 14 op, lt,   15 op, sys,
+0 op, exit,  2 opw, get,  3 opw, put,  4 op, drop, 5 op, dup,   6 op, swap,
+7 op, tor,   8 op, fromr, 9 op, add,  10 op, nand, 11 op, shr, 12 op, lt,
+13 op, zbr, 14 op, exec, 15 op, sys,
 
 def lit,    emitlit end
 def shl,    begin dup while dup, add, 1 sub repeat drop end
@@ -972,7 +972,7 @@ def emit-hexboot-body
 
     exec-patch@ then16,
         dup, 1 lit, sub-pc@ call16, if16,
-            dup, 9 lit, sub-pc@ call16, 2 lit, lt, if16,
+            dup, 2 lit, sub-pc@ call16, 2 lit, lt, if16,
                 entry lit, 1 put,  next-u4-pc@ call16, entry 1 add lit, 1 put,
                 0 lit, entry 2 add lit, 1 put,  entry lit, tor, exit,
             then16,
@@ -1012,7 +1012,7 @@ def emit-body-loop
         hexboot-dispatch call, drop, rget again,
     then, drop, find-word-pc@ call, exec, rget again,
     then, drop, find-word-pc@ call, 1 lit, emit-u4, 4 lit, emit-u4,
-          dp lit, dup, tor, @, dup, 4 lit, add, fromr, !, 4 put, 3 lit, emit-u4, rget again,
+          dp lit, dup, tor, @, dup, 4 lit, add, fromr, !, 4 put, 14 lit, emit-u4, rget again,
     then, drop, 0 lit, emit-u4, fromr drop outer-loop-pc@ again,
 end
 
@@ -1031,14 +1031,14 @@ _boot
 def gvboot
     _boot
     here tor emit-gvboot
-    s" 1321090" s-type
+    s" 1321020" s-type
     boot-origin@ 7
     begin over here lt while
         over getu4 'g add emit
         1 add { dup 64 eq | drop 10 emit 0 }
         swap 1 add swap
     repeat
-    '3 emit 10 emit drop drop
+    'e emit 10 emit drop drop
     fromr dp!
     _boot
 end
@@ -1062,7 +1062,7 @@ def save-rom
     here 1 add 1 not and  here tor  1 state!
     entry emitlit  here rget sub
     'dup compex  over lit24  'lt compex
-    1 emitu4 2 emitu4  here  0 emitu8  2 emitu4
+    1 emitu4 2 emitu4  here  0 emitu8  13 emitu4
     1 emitlit 'sys compex  'swap compex 'dup compex 'tor compex 'putu8 compex 'fromr compex
     2 emitlit 'add compex  swap emitlit 'tor compex 0 emitu4
     here rget sub swap putu8

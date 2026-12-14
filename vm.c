@@ -13,71 +13,64 @@
 
 typedef int64_t  i64;
 typedef uint64_t u64;
-typedef struct { i64 ds[STACK]; u64 rs[STACK]; int sp, rp, err; } VM;
+typedef struct { i64 ds[STACK]; u64 rs[STACK]; int err; } VM;
 
 static u64 mem[HEAP];
 
-#define TOS      (v->ds[v->sp - 1])
-#define NOS      (v->ds[v->sp - 2])
+#define TOS      (v->ds[sp - 1])
+#define NOS      (v->ds[sp - 2])
 #define FAIL(m)  do { v->err = 1; fprintf(stderr, "vm: %s\n", m); return; } while (0)
-#define NEED(n)  do { if (v->sp < (n)) FAIL("ds underflow"); } while (0)
-#define PUSH(x)  do { i64 _x = (x); if (v->sp >= STACK) FAIL("ds overflow"); v->ds[v->sp++] = _x; } while (0)
-#define POP(d)   do { NEED(1); (d) = v->ds[--v->sp]; } while (0)
-#define RPUSH(x) do { if (v->rp >= STACK) FAIL("rs overflow"); v->rs[v->rp++] = (u64)(x); } while (0)
-#define RPOP(d)  do { if (v->rp <= 0) FAIL("rs underflow"); (d) = v->rs[--v->rp]; } while (0)
+#define NEED(n)  do { if (sp < (n)) FAIL("ds underflow"); } while (0)
+#define PUSH(x)  do { i64 _x = (x); if (sp >= STACK) FAIL("ds overflow"); v->ds[sp++] = _x; } while (0)
+#define POP(d)   do { NEED(1); (d) = v->ds[--sp]; } while (0)
+#define RPUSH(x) do { if (rp >= STACK) FAIL("rs overflow"); v->rs[rp++] = (u64)(x); } while (0)
+#define RPOP(d)  do { if (rp <= 0) FAIL("rs underflow"); (d) = v->rs[--rp]; } while (0)
 #define U4_AT(p) ((mem[(p) >> 4] >> ((15 - ((p) & 15)) * 4)) & 15)
 #define U4(d)    do { if (ip >= HEAP_U4) FAIL("ip OOB"); (d) = U4_AT(ip); ip++; } while (0)
 #define WIDTH(n) do { U4(n); if (!(n)) (n) = 16; } while (0)
 #define BINOP(e) do { POP(b); NEED(1); TOS = (i64)(e); } while (0)
 
+static u64 read_u4s(u64 p, u64 n) {
+    u64 o = p & 15, i = p >> 4;
+    if (o + n <= 16) return (mem[i] >> ((16 - o - n) * 4)) & (~(u64)0 >> ((16 - n) * 4));
+    return ((mem[i] << (o * 4)) | (mem[i + 1] >> ((16 - o) * 4))) >> ((16 - n) * 4);
+}
+
+static void write_u4s(u64 p, u64 n, u64 x) {
+    u64 o = p & 15, i = p >> 4;
+    if (o + n <= 16) {
+        u64 sh = (16 - o - n) * 4, m = (~(u64)0 >> ((16 - n) * 4)) << sh;
+        mem[i] = (mem[i] & ~m) | ((x << sh) & m);
+    } else {
+        u64 lo = o + n - 16, mh = ~(u64)0 >> (o * 4), ml = ~(u64)0 << ((16 - lo) * 4);
+        mem[i] = (mem[i] & ~mh) | ((x >> (lo * 4)) & mh);
+        mem[i + 1] = (mem[i + 1] & ~ml) | (x << ((16 - lo) * 4));
+    }
+}
+
 static void run_vm(VM *v, FILE **in) {
     u64 ip = 0;
+    int sp = 0, rp = 0;
     for (;;) {
-        u64 op, t;
+        u64 op, n, t;
         i64 a, b, c;
         U4(op);
         switch (op) {
-        case 0x0: /* exit  */ if (!v->rp) return; ip = v->rs[--v->rp]; break;
-        case 0x1: { /* lit */
-            u64 n, d, x = 0;
-            WIDTH(n);
-            for (u64 i = 0; i < n; i++) { U4(d); x = (x << 4) | d; }
-            PUSH((i64)x);
-            break;
-        }
-        case 0x2: /* zbr   */ POP(b); POP(a); if (!a) { if ((u64)b >= HEAP_U4) FAIL("ip OOB"); ip = (u64)b; } break;
-        case 0x3: /* exec  */ POP(a); t = (u64)a; if (!t) return; if (t >= HEAP_U4) FAIL("exec OOB"); RPUSH(ip); ip = t; break;
-        case 0x4: /* dup   */ NEED(1); PUSH(TOS); break;
-        case 0x5: /* drop  */ NEED(1); v->sp--; break;
+        case 0x0: /* exit  */ if (!rp) return; ip = v->rs[--rp]; break;
+        case 0x1: /* lit   */ WIDTH(n); if (n > HEAP_U4 - ip) FAIL("ip OOB"); PUSH((i64)read_u4s(ip, n)); ip += n; break;
+        case 0x2: /* get   */ WIDTH(n); NEED(1); t = (u64)TOS; if (t > HEAP_U4 || n > HEAP_U4 - t) FAIL("get OOB"); TOS = (i64)read_u4s(t, n); break;
+        case 0x3: /* put   */ WIDTH(n); POP(a); POP(b); t = (u64)a; if (t > HEAP_U4 || n > HEAP_U4 - t) FAIL("put OOB"); write_u4s(t, n, (u64)b); break;
+        case 0x4: /* drop  */ NEED(1); sp--; break;
+        case 0x5: /* dup   */ NEED(1); PUSH(TOS); break;
         case 0x6: /* swap  */ NEED(2); a = TOS; TOS = NOS; NOS = a; break;
         case 0x7: /* tor   */ POP(a); RPUSH(a); break;
         case 0x8: /* fromr */ RPOP(t); PUSH((i64)t); break;
-        case 0x9: { /* get */
-            u64 n, x = 0;
-            WIDTH(n); NEED(1); t = (u64)TOS;
-            if (t > HEAP_U4 || n > HEAP_U4 - t) FAIL("get OOB");
-            if (n == 16 && !(t & 15)) x = mem[t >> 4];
-            else for (u64 i = 0; i < n; i++) x = (x << 4) | U4_AT(t + i);
-            TOS = (i64)x;
-            break;
-        }
-        case 0xa: { /* put */
-            u64 n;
-            WIDTH(n); POP(a); POP(b); t = (u64)a;
-            if (t > HEAP_U4 || n > HEAP_U4 - t) FAIL("put OOB");
-            if (n == 16 && !(t & 15)) mem[t >> 4] = (u64)b;
-            else for (u64 i = 0; i < n; i++) {
-                u64 p = t + i;
-                u64 sh = (15 - (p & 15)) * 4;
-                u64 v4 = ((u64)b >> ((n - 1 - i) * 4)) & 15;
-                mem[p >> 4] = (mem[p >> 4] & ~(15ULL << sh)) | (v4 << sh);
-            }
-            break;
-        }
-        case 0xb: /* add   */ BINOP((u64)TOS + (u64)b); break;
-        case 0xc: /* nand  */ BINOP(~((u64)TOS & (u64)b)); break;
-        case 0xd: /* shr   */ BINOP((u64)TOS >> (b & 63)); break;
-        case 0xe: /* lt    */ BINOP(-(i64)((u64)TOS < (u64)b)); break;
+        case 0x9: /* add   */ BINOP((u64)TOS + (u64)b); break;
+        case 0xa: /* nand  */ BINOP(~((u64)TOS & (u64)b)); break;
+        case 0xb: /* shr   */ BINOP((u64)TOS >> (b & 63)); break;
+        case 0xc: /* lt    */ BINOP(-(i64)((u64)TOS < (u64)b)); break;
+        case 0xd: /* zbr   */ POP(b); POP(a); if (!a) { if ((u64)b >= HEAP_U4) FAIL("ip OOB"); ip = (u64)b; } break;
+        case 0xe: /* exec  */ POP(a); t = (u64)a; if (!t) return; if (t >= HEAP_U4) FAIL("exec OOB"); RPUSH(ip); ip = t; break;
         case 0xf: /* sys   */
             POP(a);
             if (a == 1) {

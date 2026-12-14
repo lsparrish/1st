@@ -285,8 +285,8 @@ end
 
 def xlate-lit
     dec-lit  c_ip@ getu4
-    { dup 3  eq | drop next-u4 drop { dup zeq | drop x.bye 0 exit } xlate-call 1 exit }
-    { dup 2  eq | drop next-u4 drop r14 8 subi64 0 cmp-ds0 0x0f e1 0x84 e1 fix-rel32 1 exit }
+    { dup 14 eq | drop next-u4 drop { dup zeq | drop x.bye 0 exit } xlate-call 1 exit }
+    { dup 13 eq | drop next-u4 drop r14 8 subi64 0 cmp-ds0 0x0f e1 0x84 e1 fix-rel32 1 exit }
     { dup 15 eq |
         drop next-u4 drop
         { dup 1 eq | drop x.key  1 exit }
@@ -295,7 +295,7 @@ def xlate-lit
     }
     { over zeq swap 1 eq and |
         c_ip@ tor next-u4 drop dec-lit
-        { c_ip@ getu4 2 eq | fromr drop swap drop next-u4 drop 0xe9 e1 fix-rel32 0 exit }
+        { c_ip@ getu4 13 eq | fromr drop swap drop next-u4 drop 0xe9 e1 fix-rel32 0 exit }
         drop fromr c_ip!
     }
     { c_jit@ zeq | { dup is-main-xt | dup enqueue } }
@@ -303,13 +303,22 @@ def xlate-lit
 end
 
 { x.ret 0 } 0 c_ops!  'xlate-lit 1 c_ops!
-{ r14 16 subi64 0 cmp-ds0 jnz> 8 rax ld-ds c_exr@ rel-jmp then8 1 } 2 c_ops!
-{ c_exec@ rel-call 1 } 3 c_ops!
-{ x.dup 1 } 4 c_ops!  { x.drop 1 } 5 c_ops!  { x.swap 1 } 6 c_ops!  { x.tor 1 } 7 c_ops!
+{ next-w
+    { dup 16 eq |
+        drop -8 rax ld-ds
+        rax va cmp32i jae>  0xa8 e1 15 e1 jnz>
+        rax 4 shri64  rax rax 0x8b mem-idx  -8 rax st-ds  jmp>
+        rot then8 swap then8  16 rcx mov32i c_get@ rel-call  then8
+        1 exit
+    }
+    rcx mov32i c_get@ rel-call 1
+} 2 c_ops!
+{ next-w rcx mov32i c_put@ rel-call 1 } 3 c_ops!
+{ x.drop 1 } 4 c_ops!  { x.dup 1 } 5 c_ops!  { x.swap 1 } 6 c_ops!  { x.tor 1 } 7 c_ops!
 { x.fromr 1 } 8 c_ops!
-{ next-w rcx mov32i c_get@ rel-call 1 } 9 c_ops!
-{ next-w rcx mov32i c_put@ rel-call 1 } 10 c_ops!
-{ x.add 1 } 11 c_ops!  { x.nand 1 } 12 c_ops!  { x.shr 1 } 13 c_ops!  { x.lt 1 } 14 c_ops!
+{ x.add 1 } 9 c_ops!  { x.nand 1 } 10 c_ops!  { x.shr 1 } 11 c_ops!  { x.lt 1 } 12 c_ops!
+{ r14 16 subi64 0 cmp-ds0 jnz> 8 rax ld-ds c_exr@ rel-jmp then8 1 } 13 c_ops!
+{ c_exec@ rel-call 1 } 14 c_ops!
 { c_sys@ rel-call 1 } 15 c_ops!
 
 def xlate-op  0 next-u4 c_ops@ run-hook end

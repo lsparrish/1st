@@ -8,25 +8,25 @@ Stack effects use `( before -- after )` with top-of-stack (TOS) on the right. `R
 
 ## 1. VM Opcodes ([vm.c](vm.c))
 
-16 core operations encoded as 4-bit `u4` values (`0x0`–`0xf`) over a unified `u4`-addressed memory space (`0..2097151`). Variable-width ops (`lit`, `get`, `put`) read a 4-bit inline width `w` where `0 -> 16`. `compex` automatically inlines `<op> exit` (`op > 2`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
+16 core operations encoded as 4-bit `u4` values (`0x0`–`0xf`) over a unified `u4`-addressed memory space (`0..2097151`). Variable-width ops (`lit`, `get`, `put`) read a 4-bit inline width `w` where `0 -> 16`. `compex` automatically inlines `<op> exit` (`op > 3`) as 1 `u4` and `<get|put> <w> exit` as 2 `u4`s.
 
 | Op | Word | Stack Effect | Description |
 |---|---|---|---|
 | `0x0` | `exit` | `( -- )` `R:( ret -- )` | Pop return stack into `ip` |
 | `0x1` | *(lit)* | `( -- x )` | Push `w = next_u4` (`0 -> 16`) `u4`s MSB-first, zero-extended to 64 bits |
-| `0x2` | *(zbranch)* | `( cond target -- )` | Set `ip = target` if `cond == 0` |
-| `0x3` | `exec` | `( xt -- )` `R:( -- ret )` | Call `u4` address `xt` (`0` halts VM) |
-| `0x4` | `dup` | `( a -- a a )` | Duplicate TOS |
-| `0x5` | `drop` | `( a -- )` | Discard TOS |
+| `0x2` | `get` | `( addr -- val )` | Load `w = next_u4` (`0 -> 16`) `u4`s MSB-first from `u4` `addr`, zero-extended |
+| `0x3` | `put` | `( val addr -- )` | Store low `4*w` bits of `val` MSB-first into `w = next_u4` (`0 -> 16`) `u4`s at `addr` |
+| `0x4` | `drop` | `( a -- )` | Discard TOS |
+| `0x5` | `dup` | `( a -- a a )` | Duplicate TOS |
 | `0x6` | `swap` | `( a b -- b a )` | Exchange top two `u64`s |
 | `0x7` | `tor` | `( a -- )` `R:( -- a )` | Move TOS to return stack |
 | `0x8` | `fromr` | `( -- a )` `R:( a -- )` | Move return stack top to data stack |
-| `0x9` | `get` | `( addr -- val )` | Load `w = next_u4` (`0 -> 16`) `u4`s MSB-first from `u4` `addr`, zero-extended |
-| `0xa` | `put` | `( val addr -- )` | Store low `4*w` bits of `val` MSB-first into `w = next_u4` (`0 -> 16`) `u4`s at `addr` |
-| `0xb` | `add` | `( a b -- a+b )` | 64-bit two's-complement addition |
-| `0xc` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
-| `0xd` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
-| `0xe` | `lt` | `( a b -- flag )` | Unsigned `a < b` (`-1` if true, `0` otherwise) |
+| `0x9` | `add` | `( a b -- a+b )` | 64-bit two's-complement addition |
+| `0xa` | `nand` | `( a b -- ~(a&b) )` | Bitwise NAND |
+| `0xb` | `shr` | `( a b -- a>>b )` | Logical shift right by `(b & 63)` |
+| `0xc` | `lt` | `( a b -- flag )` | Unsigned `a < b` (`-1` if true, `0` otherwise) |
+| `0xd` | *(zbranch)* | `( cond target -- )` | Set `ip = target` if `cond == 0` |
+| `0xe` | `exec` | `( xt -- )` `R:( -- ret )` | Call `u4` address `xt` (`0` halts VM) |
 | `0xf` | `sys` | `( ... nr -- ... )` | System call: `1`=getchar, `2`=putchar (any other `nr` faults) |
 
 ---
