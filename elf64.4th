@@ -42,6 +42,7 @@ def tvar   1 u64 talloc const end
 def t-arr  u64 talloc { | swap u64 shl add } bind end
 16    t-arr lib-str
 32    t-arr imp-str
+256   t-arr aot-exports
 16384 u64 talloc const aot-buf  # 128 KiB ELF output buffer
 10384 u64 talloc const aot-context  # JIT/AOT translator context
 65536 u64 talloc const aot-bc   # 128K 32-bit BC_MAP entries
@@ -58,7 +59,7 @@ def context-arr   u64 shl { | swap u64 shl add context add } bind end
 
 tvar offset-interp  tvar size-interp   tvar offset-strtab  tvar size-strtab   tvar offset-symtab  tvar offset-hash
 tvar offset-rela    tvar offset-dyn    tvar offset-got     tvar offset-entry  tvar offset-mem
-tvar num-lib        tvar num-imp       tvar has-dyn
+tvar num-lib        tvar num-imp       tvar has-dyn       tvar num-exports
 tvar patch-rbx      tvar patch-r15     tvar patch-exp
 tvar patch-jit      tvar patch-jitsz   tvar offset-bye     tvar offset-exp    tvar offset-jit
 
@@ -70,7 +71,10 @@ def eb-put
     rot 0xff and fromr shl or swap !
 end
 
-def bc-addr  dup 1 and 5 shl tor 1 not and 3 shl context-bc@ add fromr end
+def bc-addr
+    { dup { context-jit@ | heap-end | 0x20000 } lt zeq | 0 sys }
+    dup 1 and 5 shl tor 1 not and 3 shl context-bc@ add fromr
+end
 def bc-get   bc-addr tor @ fromr shr 0xffffffff and end
 def bc-put
     bc-addr tor dup @ 0xffffffff rget shl not and
@@ -78,7 +82,10 @@ def bc-put
 end
 
 # --- Byte emission & patching helpers ---------------------------------------
-def write1      context-pos@ dup 1 add context-pos! eb-put end
+def write1
+    context-pos@ { dup { context-jit@ | size-jcode | 0x20000 } lt zeq | 0 sys }
+    dup 1 add context-pos! eb-put
+end
 def writen      begin dup while 1 sub tor dup write1 8 shr fromr repeat drop drop end
 def write2      2 writen end   def write4  4 writen end   def write8  8 writen end
 def patchn      begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
@@ -174,7 +181,7 @@ def cmp-op   { | tor rax pop-reg -8 rax 0x39 ds-rm fromr set-tos } bind end
 0x01 alu x.add  0x29 alu x.sub  0x21 alu x.and  0x09 alu x.or  0x31 alu x.xor
 2 unop x.not  3 unop x.neg  4 sh-op x.shl  5 sh-op x.shr  def x.nand x.and x.not end
 def x.mul    r14 8 subi64 -8 rax ld-ds r14 rax 1 rex 0x0f write1 0xaf write1 r14 rax 0 modrm -8 rax st-ds end
-def x.divmod -16 rax ld-ds 0x48 write1 0x99 write1 -8 7 0xf7 ds-rm -16 rdx st-ds -8 rax st-ds end
+def x.udivmod -16 rax ld-ds rdx rdx xor32 -8 6 0xf7 ds-rm -16 rdx st-ds -8 rax st-ds end
 0x94 cmp-op x.eq  0x92 cmp-op x.lt  0x9c cmp-op x.slt
 def x.zeq    -8 cmp-ds0 0x94 set-tos end
 def x.tor    rax pop-reg rax push-r end
@@ -252,13 +259,26 @@ def dec-lit
 end
 
 def add-fixup
+    { context-num-fixups@ 4096 lt zeq | 0 sys }
     context-num-fixups@ 2 mul context-pos@ over context-fixups!  1 add context-fixups!
     context-num-fixups@ 1 add context-num-fixups!
 end
 
 def enqueue
     { dup bc-get | drop exit }
+    { context-worklist-tail@ 2048 lt zeq | 0 sys }
     context-worklist-tail@ context-worklist!  context-worklist-tail@ 1 add context-worklist-tail!
+end
+
+def add-export
+    tor 0
+    begin dup num-exports@ lt while
+        { dup aot-exports@ rget eq | drop fromr drop exit }
+        1 add
+    repeat drop
+    { num-exports@ 256 lt zeq | 0 sys }
+    fromr num-exports@ aot-exports!
+    num-exports@ 1 add num-exports!
 end
 
 def is-main-xt
@@ -295,7 +315,13 @@ def xlate-lit
     }
     { over zeq swap 1 eq and |
         context-ip@ tor next-u4 drop dec-lit
-        { context-ip@ getu4 13 eq | fromr drop swap drop next-u4 drop 0xe9 write1 fix-rel32 0 exit }
+        { context-ip@ getu4 13 eq |
+            fromr drop swap drop next-u4 drop
+            { context-jit@ zeq |
+                { dup get 32 shr  0x16000000 context-ip@ or  eq | context-ip@ dup enqueue add-export }
+            }
+            0xe9 write1 fix-rel32 0 exit
+        }
         drop fromr context-ip!
     }
     { context-jit@ zeq | { dup is-main-xt | dup enqueue } }
@@ -475,6 +501,10 @@ def finish-elf  # ( memsz_extra -- )
         dup 16 add dup bc-get { dup | swap write4 write4 | drop drop }
         d-link
     repeat drop
+    0 begin dup num-exports@ lt while
+        dup aot-exports@ dup bc-get { dup | swap write4 write4 | drop drop }
+        1 add
+    repeat drop
     0 write4  offset-exp@ patch-exp@ 4 add sub patch-exp@ patch4
 
     align16  context-pos@ offset-mem!
@@ -502,20 +532,20 @@ def finish-elf  # ( memsz_extra -- )
         1 7 0 va context-pos@ offset-mem@ fromr add 4096 0 phdr
     }
     0 begin dup context-pos@ lt while dup eb-get emit 1 add repeat drop
-    0 has-dyn!
+    0 has-dyn!  0 num-exports!
 end
 
 { offset-jcontext u8 shl x.lit }           const _jit-context
 { rax pop-reg x.drop rax 2 0 0xff r1 } const _call-rax
 
-0 context-num-hooks!
+0 context-num-hooks!  0 num-exports!
 'not    'x.not    add-hook 'and  'x.and  add-hook
 'or     'x.or     add-hook 'xor  'x.xor  add-hook
 'neg    'x.neg    add-hook 'sub  'x.sub  add-hook
 'over   'x.over   add-hook 'rot  'x.rot  add-hook
 'zeq    'x.zeq    add-hook 'eq   'x.eq   add-hook
 'shl    'x.shl    add-hook 'mul  'x.mul  add-hook
-'divmod 'x.divmod add-hook 'slt  'x.slt  add-hook
+'udivmod 'x.udivmod add-hook 'slt  'x.slt  add-hook
 'key    'x.key    add-hook 'emit 'x.emit add-hook
 _elf
 
@@ -572,11 +602,14 @@ def ccall _elf  # ( got_va nargs -- )
     rsp rbp mov64  rbp pop-r  push-rax
 _elf end
 
-def hook  _elf find-main word find 16 add add-hook _elf end
+def hook    _elf find-main word find 16 add add-hook _elf end
+def export  _elf add-export _elf end
 
 def compile _elf
     find-main { dup zeq | drop exit }
-    0 context-jit!  init-aot  drain-worklist  resolve-fixups  offset-jcontext finish-elf
+    0 context-jit!  init-aot
+    0 begin dup num-exports@ lt while dup aot-exports@ enqueue 1 add repeat drop
+    drain-worklist  resolve-fixups  offset-jcontext finish-elf
 _elf end
 
 def compile-repl _elf

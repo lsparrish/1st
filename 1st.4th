@@ -99,13 +99,13 @@ def prim  0 reg writeu4 0 writeu4 end
 9 5 add prim exec  9 6 add prim sys
 def primw 0 reg swap writeu4 writeu4 0 writeu4 end
 2 0 primw get    2 1 primw getu4   2 2 primw getu8
-3 0 primw put    3 1 primw putu4   3 2 primw putu8   3 6 primw patch24
+3 0 primw put    3 1 primw putu4   3 2 primw putu8   3 6 primw patch24   3 9 1 add primw putu40
 def shl4 dup add dup add dup add dup add end
-def immediate 1 2 shl4 3 add shl4 get putu4 end imm
-
 def not    dup nand end
 def and    nand not end
 def or     not swap not nand end
+def rename word find 6 add word hash swap putu40 end
+rename imm immediate
 def entry  2 shl4 shl4 end
 def dp     2 shl4 1 add shl4 end
 def state  2 shl4 2 add shl4 end
@@ -389,10 +389,19 @@ def eval1
             } drop
             63 emit 10 emit 0 state put 0 exit
         }
-        { over getu8 36 eq over 2 eq and |
-            { over 2 add getu8 hexval dup 1 sub 15 lt |
-                tor drop drop fromr u64 shl this get add get compex -1 exit
+        { over getu8 126 eq |
+            { swap 2 add swap 1 sub sfind dup |
+                dup 16 add
+                { swap getu4 1 eq | compex | exec } -1 exit
             } drop
+            63 emit 10 emit 0 state put 0 exit
+        }
+        { over getu8 36 eq over 2 eq and |
+            { over 2 add getu8 hexval dup 1 sub this get 1 add getu4 lt |
+                u64 shl this get add get
+                { dup | tor drop drop fromr compex -1 exit }
+            } drop
+            drop drop 63 emit 10 emit 0 state put 0 exit
         }
     }
     { over over number |
@@ -581,20 +590,22 @@ def ipow@  u64 shl ip127 add @ end
 
 var known-hashes   var known-strs   var known-count
 var seg-hashes   var seg-vals   var seg-strs   var seg-count
+var cand-hashes   var cand-strs   var cand-count
+var cand-h   var cand-a   var cand-l   var seg-h   var seg-v
 var buf-ptr   var peel-dst   var target-hash
 var seg-addr   var seg-len   var part-hash   var with-dash   var prefix-len
 
-def lo?     dup 'a lt zeq swap 'z gt zeq and end
-def dig?    dup '0 lt zeq swap '9 gt zeq and end
+def lo?     'a sub 26 lt end
+def dig?    '0 sub 10 lt end
 def alnum?  dup lo? swap dig? or end
 def idch?   dup alnum? swap '- eq or end
-def badch?  dup 33 lt swap dup 'A lt zeq swap 'Z gt zeq and or end
+def badch?  dup 33 lt swap 'A sub 26 lt or end
 
 def ident?
     0 tor
     begin dup while
         over getu8 fromr
-        { dup zeq | drop { lo? | 1 | 0 }
+        { dup zeq | drop { dup lo? | drop 1 | { badch? | 0 | 2 } }
         | { dup 1 eq | drop { dup lo? | drop 1 | { dup '- eq | drop 2 | { dig? | 3 | 0 } } }
         | { dup 2 eq | drop { lo? | 1 | 0 }
         | drop { dig? | 3 | 0 } } } }
@@ -659,6 +670,7 @@ def add-known
     swap dup tor over tor bcopy fromr fromr
     over 16 shl over or known-count@ u64 shl known-strs@ add !
     known-count@ 1 add known-count!
+    { dup 1 gt | { over getu8 lo? zeq | swap 2 add swap 1 sub } }
     begin dup while '- s-split add-seg repeat drop drop
 end
 
@@ -688,7 +700,11 @@ def peel-rem
     peel-dst!
     begin dup while
         1 sub tor 127 udivmod swap
-        { dup idch? zeq | drop drop fromr drop 0 exit }
+        { dup idch? zeq |
+            { rget prefix-len@ or zeq over badch? zeq and zeq |
+                drop drop fromr drop 0 exit
+            }
+        }
         rget 1 shl peel-dst@ add putu8
         fromr
     repeat drop zeq
@@ -798,9 +814,9 @@ end
 4 node const _checkers
 _checkers {
     'try-carry6 node-push
-    'try-digits node-push
     'try-suffix node-push
     'try-prefix node-push
+    'try-digits node-push
 } with
 
 def solve-one
@@ -819,32 +835,174 @@ def solve-phase
     begin
         0 latest@
         begin dup while
-            { dup getu4 2 eq zeq |
-                dup d-hash
-                { dup find-known | drop drop drop
-                | { dup rget solve-one | tbuf swap add-known swap 1 add swap | drop } }
-            }
+            dup d-hash
+            { dup find-known | drop drop drop
+            | { dup rget solve-one | tbuf swap add-known swap 1 add swap | drop } }
             d-link
         repeat drop
     while repeat
     fromr drop
 end
 
-def solve-dict
-    maxn u64 talloc known-hashes!  maxn u64 talloc known-strs!  0 known-count!
-    maxn u64 talloc seg-hashes!  maxn u64 talloc seg-vals!  maxn u64 talloc seg-strs!  0 seg-count!
-    1024 u64 talloc buf-ptr!
+def add-cand
+    { cand-count@ maxn lt zeq | drop drop drop exit }
+    rot cand-count@ u64 shl cand-hashes@ add !
+    buf-ptr@ over 1 shl over add buf-ptr!
+    swap dup tor over tor bcopy fromr fromr
+    swap 16 shl or cand-count@ u64 shl cand-strs@ add !
+    cand-count@ 1 add cand-count!
+end
+
+def collect-carry7
+    target-hash! 1 part-hash! 0 prefix-len!
+    7 pow@ dup tor
+    target-hash@ swap sub hmask and
+    begin dup rget lt while
+        { dup 7 tbuf peel-rem |
+            { tbuf 7 ident? | target-hash@ tbuf 7 add-cand }
+        }
+        hmask 1 add add
+    repeat drop fromr drop
+end
+
+def try-corrob-word
+    target-hash!
+    seg-v@ part-hash!
+    { -1 peel-suf | -1 exit }
+    { 0 peel-suf | -1 exit }
+    seg-h@ part-hash!
+    { 0 peel-pre | -1 exit }
+    { -1 peel-pre | -1 exit }
+    0
+end
+
+def corroborate-seg
+    { dup 2 lt | drop drop 0 exit }
+    over over begin dup while
+        { over getu8 alnum? zeq | drop drop drop drop 0 exit }
+        swap 2 add swap 1 sub
+    repeat drop drop
+    seg-len! seg-addr!
+    seg-addr@ seg-len@ hash seg-h!
+    seg-addr@ seg-len@ val40 seg-v!
     latest@
     begin dup while
         { dup getu4 2 eq zeq |
-            dup d-hash { dup try-direct | tbuf swap add-known | drop }
+            dup d-hash
+            { dup cand-h@ eq | drop
+            | { dup find-known | drop drop drop
+              | { dup try-corrob-word |
+                  tbuf swap add-known
+                  cand-h@ cand-a@ cand-l@ add-known
+                  drop -1 exit
+              | drop } } }
+        }
+        d-link
+    repeat drop 0
+end
+
+def corroborate
+    0 tor 0
+    begin dup cand-count@ lt while
+        dup u64 shl
+        dup cand-hashes@ add @ cand-h!
+        cand-strs@ add @ dup 16 shr cand-a! 65535 and cand-l!
+        { cand-h@ find-known | drop drop
+        |
+            cand-a@ cand-l@
+            { dup 1 gt | { over getu8 lo? zeq | swap 2 add swap 1 sub } }
+            begin dup while
+                { '- s-split corroborate-seg | drop drop fromr 1 add tor 0 0 }
+            repeat drop drop
+        }
+        1 add
+    repeat drop fromr
+end
+
+def promote-unique
+    0 begin dup cand-count@ lt while
+        dup u64 shl
+        dup cand-hashes@ add @ cand-h!
+        cand-strs@ add @ dup 16 shr cand-a! 65535 and cand-l!
+        { cand-h@ find-known | drop drop
+        |
+            { cand-a@ getu8 lo? |
+                0 0 begin dup cand-count@ lt while
+                    { dup u64 shl cand-hashes@ add @ cand-h@ eq | swap 1 add swap }
+                    1 add
+                repeat drop
+                { 1 eq | cand-h@ cand-a@ cand-l@ add-known }
+            }
+        }
+        1 add
+    repeat drop
+end
+
+def solve-spec
+    0 cand-count!
+    latest@
+    begin dup while
+        { dup getu4 2 eq zeq |
+            dup d-hash
+            { dup find-known | drop drop drop
+            | collect-carry7 }
         }
         d-link
     repeat drop
-    0 solve-phase
-    -1 solve-phase
+    corroborate
 end
+
+def solve-dict
+    maxn u64 talloc known-hashes!  maxn u64 talloc known-strs!  0 known-count!
+    maxn u64 talloc seg-hashes!  maxn u64 talloc seg-vals!  maxn u64 talloc seg-strs!  0 seg-count!
+    maxn u64 talloc cand-hashes!  maxn u64 talloc cand-strs!  0 cand-count!
+    2048 u64 talloc buf-ptr!
+    latest@
+    begin dup while
+        dup d-hash { dup try-direct | tbuf swap add-known | drop }
+        d-link
+    repeat drop
+    begin
+        0 solve-phase
+        solve-spec
+    while repeat
+    promote-unique
+    0 solve-phase
+end
+
+def write-entry
+    align { here 0x100000 lt zeq | 0 sys }
+    swap 60 shl latest@ 4 shr 40 shl or or
+    here dup 16 add dp !
+    dup tor ! fromr latest!
+end
+
+def has-hash?
+    latest@ begin dup while
+        { over over d-hash eq | drop drop -1 exit }
+        d-link
+    repeat drop drop 0
+end
+
+def add-stubs
+    { dup 6 gt |
+        5 begin over over gt while
+            tor over rget hash
+            { dup has-hash? zeq | 2 swap write-entry 0 writeu4 | drop }
+            fromr 5 add
+        repeat drop
+    }
+    drop drop
+end
+
+def reg-hook
+    word over over add-stubs hash write-entry
+end
+1 'reg putu4  1 'reg 1 add putu4  0 'reg 2 add putu4
+1 'reg 3 add putu4  6 'reg 4 add putu4
+'reg-hook 'reg 5 add patch24  13 'reg 11 add putu4
 _unhash
+{ | word _unhash add-stubs _unhash } exec immediate
 
 def unhash
     _unhash

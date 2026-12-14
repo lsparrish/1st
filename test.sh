@@ -81,10 +81,13 @@ swap { r_op r_op r_x@ } with print  { r_op r_op r_x@ } with print
 { | tor rget 42 tri@ exec 0 swap lt 21 and fromr swap tri@ jump } _tl swap bind _tloop
 { dup 0 sgt } { 1 sub swap 1 add swap '_tloop jump } { drop } _tl tri!
 0 2000 _tloop print
+def _min_div -9223372036854775808 -1 divmod end _min_div print print
+def _imm99 99 end immediate def _post ~_imm99 end _post print
+var _cv 0 _cv! def _incv _cv@ 1 add _cv! end def _readv ~_incv _cv@ end _readv print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 2000 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 2000 -9223372036854775808 0 99 1 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1
@@ -115,6 +118,7 @@ echo "[5/6] Verifying drop-in Forth -> 64-bit x86-64 ELF64 compiler (elf64.4th).
 64000 const slot
 def inc 1 add end
 def apply exec end
+{ 88 print } const q_exp
 def fib { dup 2 lt | exit } dup 1 sub recurse swap 2 sub recurse add end
 def sys_getpid end
 def main
@@ -125,6 +129,9 @@ def main
     65 64016 ! 64016 @ emit 32 emit
     1 32 shl 31 shr print
     41 'inc apply print
+    -9223372036854775808 -1 divmod print print
+    { | 77 print } dup drop exec
+    q_exp dup drop exec
     sys_getpid 0 sgt print
     key emit
     10 emit
@@ -135,12 +142,13 @@ EOF
     cat <<'EOF'
 def _getpid 39 0 scall end
 hook sys_getpid _getpid
+q_exp export
 compile main
 EOF
 } | ./repl > fib_native
 chmod +x fib_native
 aot_out=$(printf 'Z' | ./fib_native)
-aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 -1 Z"
+aot_exp="9227465 -42 -9223372036854775808 -123 A 2 42 -9223372036854775808 0 77 88 -1 Z"
 if [ "$aot_out" != "$aot_exp" ]; then
     echo "FAIL: fib_native expected [$aot_exp], got [$aot_out]" >&2
     exit 1
@@ -190,6 +198,13 @@ if [ "$bogus_jit" != "?
     echo "FAIL: repl bogus! expected [?\\n7 ], got [$bogus_jit]" >&2
     exit 1
 fi
+slot_guard=$(printf '1 node this! $1 $2 7 print\n' | ./repl)
+if [ "$slot_guard" != "?
+?
+7 " ]; then
+    echo "FAIL: repl slot guard expected [?\\n?\\n7 ], got [$slot_guard]" >&2
+    exit 1
+fi
 vm_bye=$(printf '1 print bye 2 print\n' | ./vm repl.rom)
 if [ "$vm_bye" != "1 " ]; then
     echo "FAIL: vm bye expected [1 ], got [$vm_bye]" >&2
@@ -223,6 +238,10 @@ if printf '1 0 div\n' | ./vm repl.rom 2>/dev/null; then
 fi
 if printf '131072 u64 talloc\n' | ./vm repl.rom 2>/dev/null; then
     echo "FAIL: talloc overflow should exit non-zero" >&2
+    exit 1
+fi
+if printf '0x100000 dp! def oob 1 end\n' | ./vm repl.rom 2>/dev/null; then
+    echo "FAIL: dictionary link overflow should exit non-zero" >&2
     exit 1
 fi
 if ./vm repl.rom extra.4th 2>/dev/null; then

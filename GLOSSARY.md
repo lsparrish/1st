@@ -60,7 +60,8 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `0x...`, `-0x...` | `( -- n )` | 64-bit hexadecimal literal (case-insensitive) |
 | `'c` | `( -- ascii )` | 2-char character literal (e.g. `'a`, `''`, `'0`, `` '` ``) |
 | `'word` | `( -- xt )` | Prefix `'`: quote XT of `word` instead of calling/compiling it |
-| `$1`..`$f` | *(varies)* | Prefix `$`: compile/execute XT in active `this` node slot `1..15` (composes with suffixes) |
+| `~word` | *(varies)* | Prefix `~`: flip immediacy of `word` (compile an immediate word via `compex`, or execute a normal word immediately even in compile mode) |
+| `$1`..`$f` | *(varies)* | Prefix `$`: resolve XT in active `this` node slot `1..n` at parse/compile time and call `compex` (composes with suffixes; faults with `?` if slot is OOB or `0`) |
 | `word@` | `( -- val )` | Suffix `@`: run/compile `word` then `get` |
 | `word!` | `( val -- )` | Suffix `!`: run/compile `word` then `put` |
 | `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (`flags = 3`) chains left-to-right |
@@ -88,12 +89,12 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 
 | Word | Stack Effect | Description |
 |---|---|---|
-| `get` | `( addr -- val )` | Load `u64` (`9 0`) at `u4` address `addr` |
-| `put` | `( val addr -- )` | Store `u64` (`a 0`) at `u4` address `addr` |
-| `getu4` | `( addr -- v )` | Read 4-bit `u4` (`9 1`) at `u4` address `addr` |
-| `putu4` | `( v addr -- )` | Write 4-bit `u4` (`a 1`) at `u4` address `addr` |
-| `getu8` | `( addr -- b )` | Read 8-bit `u8` (`9 2`) at `u4` address `addr` |
-| `putu8` | `( b addr -- )` | Write 8-bit `u8` (`a 2`) at `u4` address `addr` |
+| `get` | `( addr -- val )` | Load `u64` (`2 0`) at `u4` address `addr` |
+| `put` | `( val addr -- )` | Store `u64` (`3 0`) at `u4` address `addr` |
+| `getu4` | `( addr -- v )` | Read 4-bit `u4` (`2 1`) at `u4` address `addr` |
+| `putu4` | `( v addr -- )` | Write 4-bit `u4` (`3 1`) at `u4` address `addr` |
+| `getu8` | `( addr -- b )` | Read 8-bit `u8` (`2 2`) at `u4` address `addr` |
+| `putu8` | `( b addr -- )` | Write 8-bit `u8` (`3 2`) at `u4` address `addr` |
 | `writeu4` | `( v -- )` | Write `u4` `v` at `here`, incrementing `here` by `1` |
 | `writeu8` | `( b -- )` | Write `u8` `b` as two `u4`s at `here` |
 | `here` | `( -- addr )` | Return current dictionary pointer (`dp@`) |
@@ -101,7 +102,7 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `align` | `( -- )` | Round `dp` up to next 16-`u4` (`u64`) boundary |
 | `align-s` | `( shift -- )` | Round `dp` up to next `(1 << shift)`-`u4` boundary |
 | `writelit` | `( x -- )` | Write variable-length `lit` instruction for 64-bit `x` |
-| `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`a 6`) at `addr` with `target` |
+| `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`3 6`) at `addr` with `target` |
 | `allot` | `( nu4 -- )` | Advance `dp` by `nu4` `u4`s |
 | `alloc` | `( count shift -- addr )` | Align `dp` to `1 << shift`, reserve `count << shift` `u4`s, return base address |
 | `heap-end` | `( -- 2097152 )` | Upper bound of VM heap in `u4`s (`HEAP_U4`) |
@@ -200,7 +201,7 @@ Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 
 | `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
 | `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
 | `!` | `( val addr -- )` | Suffix alias for `put` (`flags = 3`) |
-| `eval1` | `( addr len -- ok )` | Recursive token evaluator for `sfind`, `suffix`, `'word`, `$1`..`$f`, and `number` |
+| `eval1` | `( addr len -- ok )` | Recursive token evaluator for `sfind`, `suffix`, `'word`, `~word`, `$1`..`$f`, and `number` |
 | `eval2` | `( addr len -- )` | Stage 3 token evaluator stored in `evalv` (handles `'c` then calls `eval1`) |
 | `repl` | `( -- )` | Main read-eval loop |
 
@@ -257,6 +258,7 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 | `compile` | `( -- )` (`<word>`) | Compile main-dictionary `<word>` (and reachable callees) to standalone x86-64 ELF64 on stdout |
 | `compile-repl` | `( -- )` | Emit self-compiled standalone x86-64 JIT `./repl` binary on stdout |
 | `hook` | `( -- )` (`<main> <emit>`) | Bind main-dictionary stub `<main>` XT to custom native emitter `<emit>` |
+| `export` | `( xt -- )` | Register an anonymous quotation or computed XT for AOT compilation and `BC_MAP` export |
 | `scall` | `( arg... nr nargs -- ret )` | Emitter: invoke Linux x86-64 `syscall` with `0..6` stack arguments |
 | `dyn-begin` | `( -- )` | Begin dynamic ELF64 header (`PT_INTERP` = `/lib64/ld-linux-x86-64.so.2`) |
 | `need-lib` | `( addr len -- )` | Add `DT_NEEDED` shared library string |
@@ -270,13 +272,13 @@ Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) 
 
 ## 11. Stage 1 Bootstrap (`hexboot`, `gvboot` & `hext` in [1st.4th](1st.4th))
 
-Each Stage 1 section is named for what it is written in: `hexboot` (lines 1–8, pure hex: 64-`u4` loader stub at `origin = 0` + 446-`u4` dual-mode `0–9a–v` engine at `1024..1470`), `gvboot` (lines 9–17, `g`–`v` stream compiled at `1470..` while `state = 0`, bookended by hex `1321090` and `3` since `state == mode` executes and `state != mode` compiles), and `hext` (lines 18–90, written in the `0–9a–v` + `w`/`x`/`z` 1-`u64` node dictionary language). `gvboot` flips `state = 1` (so `0–9a–f` compiles and `g–v` executes) and parses alphanumeric tokens only (`{`, `|`, `}`, spaces, and newlines are visual guides) for `hext`:
+Each Stage 1 section is named for what it is written in: `hexboot` (lines 1–8, pure hex: 64-`u4` loader stub at `origin = 0` + 446-`u4` dual-mode `0–9a–v` engine at `1024..1470`), `gvboot` (lines 9–17, `g`–`v` stream compiled at `1470..` while `state = 0`, bookended by hex `1321020` and `e` since `state == mode` executes and `state != mode` compiles), and `hext` (lines 18–90, written in the `0–9a–v` + `w`/`x`/`z` 1-`u64` node dictionary language). `gvboot` flips `state = 1` (so `0–9a–f` compiles and `g–v` executes) and parses alphanumeric tokens only (`{`, `|`, `}`, spaces, and newlines are visual guides) for `hext`:
 
 | Form | Action |
 |---|---|
 | `a`..`v` (outer) | Hash name and open a 1-`u64` dictionary header in `latest` |
 | `0`..`9`, `a`..`f` | Compile raw VM `u4`s directly (no primitive dictionary headers) |
 | `g`..`v` | Execute raw VM opcodes immediately |
-| `w<name>` | Look up `<name>` in `latest` and compile 16-bit call (`1 4 xxxx 3`) |
+| `w<name>` | Look up `<name>` in `latest` and compile 16-bit call (`1 4 xxxx e`) |
 | `x<name>` | Look up `<name>` in `latest` and execute immediately (outer or body) |
 | `z` | Emit `0` (`exit`) and close the current definition |

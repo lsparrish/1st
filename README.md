@@ -98,13 +98,13 @@ Dictionary entries are `n = 0` nodes immediately followed by their bytecode (`xt
 
 ## Prefix & Suffix Grammar
 
-In Stage 3, tokens support a leading `'` quote prefix and extensible single-character `suffix` words (such as `@` and `!`, marked with `flags = 3`):
+In Stage 3, tokens support leading `'` (quote) and `~` (immediacy-flip) prefixes, compile-time `$1`..`$f` node-slot calls, and extensible single-character `suffix` words (such as `@` and `!`, marked with `flags = 3`):
 
 ```
-['] stem [suffixes]
+['|~] stem [suffixes]
 ```
 
-- **Prefix**: `'` pushes/compiles the XT (execution token) of `stem` instead of calling it. (A 2-char token `'c` is a character literal pushing ASCII `c`.)
+- **Prefixes**: `'` pushes/compiles the XT (execution token) of `stem` instead of calling it (a 2-char token `'c` is a character literal pushing ASCII `c`). `~` flips immediacy: compiling an immediate word via `compex`, or executing a normal word immediately even in compile mode.
 - **Suffixes**: Any word marked `suffix` (by default `@` for `get` and `!` for `put`) can be chained left-to-right onto the end of a stem when the full token isn't in the dictionary.
 
 Examples:
@@ -113,6 +113,7 @@ Examples:
 |---|---|---|
 | `var!` | `var !` | Store TOS into `var` |
 | `'token` | XT of `token` | Push execution token of `token` |
+| `~token` | Flip immediacy of `token` | Compile immediate `token` or execute normal `token` at compile time |
 | `'pointer!` | `'pointer !` | Push XT of `pointer`, then store TOS into it |
 | `pb@!` | `pb @ !` | Dereference `pb`, then store through it |
 | `pb@@` | `pb @ @` | Double-dereference `pb` |
