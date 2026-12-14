@@ -94,13 +94,13 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `putu4` | `( v addr -- )` | Write 4-bit `u4` (`a 1`) at `u4` address `addr` |
 | `getu8` | `( addr -- b )` | Read 8-bit `u8` (`9 2`) at `u4` address `addr` |
 | `putu8` | `( b addr -- )` | Write 8-bit `u8` (`a 2`) at `u4` address `addr` |
-| `emitu4` | `( v -- )` | Emit `u4` `v` at `here`, incrementing `here` by `1` |
-| `emitu8` | `( b -- )` | Emit `u8` `b` as two `u4`s at `here` |
+| `writeu4` | `( v -- )` | Write `u4` `v` at `here`, incrementing `here` by `1` |
+| `writeu8` | `( b -- )` | Write `u8` `b` as two `u4`s at `here` |
 | `here` | `( -- addr )` | Return current dictionary pointer (`dp@`) |
 | `u4`, `u8`, `u64`, `page` | `( -- shift )` | Shift constants (`0`, `1`, `4`, `8`) for `1`, `2`, `16`, `256` `u4`s |
 | `align` | `( -- )` | Round `dp` up to next 16-`u4` (`u64`) boundary |
 | `align-s` | `( shift -- )` | Round `dp` up to next `(1 << shift)`-`u4` boundary |
-| `emitlit` | `( x -- )` | Emit variable-length `lit` instruction for 64-bit `x` |
+| `writelit` | `( x -- )` | Write variable-length `lit` instruction for 64-bit `x` |
 | `patch24` | `( target addr -- )` | Patch a 24-bit (`6`-`u4`) literal slot (`a 6`) at `addr` with `target` |
 | `allot` | `( nu4 -- )` | Advance `dp` by `nu4` `u4`s |
 | `alloc` | `( count shift -- addr )` | Align `dp` to `1 << shift`, reserve `count << shift` `u4`s, return base address |
@@ -249,7 +249,7 @@ Strings are `( addr len )` spans of packed `u8` bytes (`2` `u4`s per byte). Stor
 
 ## 10. `elf64.4th` Compiler, FFI & JIT API
 
-Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main_here` / `main_lat` / `main_hi` and registers `marker -elf` so compiled images exclude the compiler itself. In compiled binaries, `get`/`put` treat `addr < 0x4000000` (`va`) as `u4` offsets from `rbx` (unbounded, allowing JIT access to `BC_MAP`/JIT arenas past `HEAP_U4`) and `addr >= 0x4000000` as raw 64-bit native pointers (ignoring width). The compiled `./repl` accepts optional CLI source files (`./repl f1.4th ...`), reading each in order before falling back to `stdin`.
+Load user code *before* [elf64.4th](elf64.4th). On load, [elf64.4th](elf64.4th) snapshots `main-here` / `main-latest` / `main-hi` and registers `marker -elf` so compiled images exclude the compiler itself. In compiled binaries, `get`/`put` treat `addr < 0x4000000` (`va`) as `u4` offsets from `rbx` (unbounded, allowing JIT access to `BC_MAP`/JIT arenas past `HEAP_U4`) and `addr >= 0x4000000` as raw 64-bit native pointers (ignoring width). The compiled `./repl` accepts optional CLI source files (`./repl f1.4th ...`), reading each in order before falling back to `stdin`.
 
 | Word | Stack Effect | Description |
 |---|---|---|

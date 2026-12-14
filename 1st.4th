@@ -18,18 +18,20 @@ kge
 { sub    | 5 a 111 9 9 z }
 { eq     | wsub 110 6 c 5 a z }
 { over   | 7 5 8 6 z }
-{ emitu  | 13210 5 7 20 5 111 9 8 30 31 z }
-{ lit    | 111 wemitu 116 wemitu 13210 5 7 20 5 116 9 8 30 36 z }
-{ begin  | 13210 20 h11h3230i0j1 z }
-{ if     | 111 wemitu 116 wemitu 13210 20 5 116 9 13210 30 11d wemitu z }
-{ then   | 13210 20 6 36 h11h3230i0j1 z }
-{ repeat | 6 110 wlit wlit 11d wemitu 13210 20 6 36 h11h3230i0j1 z }
+{ dp     | 13210 z }
+{ bump   | wdp 5 7 20 5 7 9 8 6 8 30 z }
+{ put    | 111 wbump 31 z }
+{ lit    | 111 wput 116 wput 116 wbump 36 z }
+{ begin  | wdp 20 h11h3230i0j1 z }
+{ if     | 111 wput 116 wput 116 wbump 11d wput z }
+{ then   | wdp 20 6 36 h11h3230i0j1 z }
+{ repeat | 6 110 wlit wlit 11d wput wdp 20 6 36 h11h3230i0j1 z }
 { tok |
     xbegin 111 f 5 13240 30
         5 123f b xif 4 110 110 0 xthen
         5 1221 c
     xif 4 xrepeat
-    13210 20 13100 9 5 7 6
+    wdp 20 13100 9 5 7 6
     xbegin wover 32 112 9 111 f 5 13240 30 5 1221 wsub 12df c xif xrepeat
     4 8 5 7 wsub 111 b 8 6 z }
 { hash |
@@ -52,15 +54,15 @@ kge
     8 4 z }
 { reg |
     wtok whash
-    13210 20 11f 9 11f 5 a a 5 a
-    5 1210 9 13210 30 7
+    wdp 20 11f 9 11f 5 a a 5 a
+    5 1210 9 wdp 30 7
     110 8 5 7 30
     8 5 7 116 9 3a
     8 5 7 31
     13230 20 114 b 8 5 7 112 9 34
     8 13230 30 z }
 { def  | 112 wreg 111 13220 30 z }
-{ end  | 110 wemitu 110 13230 20 31 110 13220 30 h11h3230i0j1 z }
+{ end  | 110 wput 110 13230 20 31 110 13220 30 h11h3230i0j1 z }
 { imm  | 111 13230 20 31 h11h3230i0j1 z }
 { eval |
     wover wover wfind 5 xif
@@ -68,12 +70,12 @@ kge
         6 21 111 weq 13220 20 110 weq 5 a 6 5 a a xif e 0 xthen
         5 21
         5 112 wsub 112 c xif
-            wover 112 9 21 110 weq xif wemitu 111 9 21 wemitu 0 xthen
+            wover 112 9 21 110 weq xif wput 111 9 21 wput 0 xthen
         xthen
         wover 111 9 21 110 weq xif
-            5 113 6 c xif 6 4 wemitu 0 xthen
+            5 113 6 c xif 6 4 wput 0 xthen
         xthen
-        4 wlit 11e wemitu 0
+        4 wlit 11e wput 0
     xthen 4
     5 111 weq xif
         wover 22 1230 wsub
@@ -89,13 +91,13 @@ kge
     h3230i0h210ph3200j0 z }
 xrepl
 
-def word tok end  def emitu4 emitu end  def lit24 lit end
-def while if end imm  def exit 0 emitu4 end imm
-def prim  0 reg emitu4 0 emitu4 end
+def word tok end  def writeu4 put end  def lit24 lit end
+def while if end imm  def exit 0 writeu4 end imm
+def prim  0 reg writeu4 0 writeu4 end
 4 prim drop   5 prim dup    6 prim swap   7 prim tor    8 prim fromr
 9 prim add    9 1 add prim nand  9 2 add prim shr  9 3 add prim lt
 9 5 add prim exec  9 6 add prim sys
-def primw 0 reg swap emitu4 emitu4 0 emitu4 end
+def primw 0 reg swap writeu4 writeu4 0 writeu4 end
 2 0 primw get    2 1 primw getu4   2 2 primw getu8
 3 0 primw put    3 1 primw putu4   3 2 primw putu8   3 6 primw patch24
 def shl4 dup add dup add dup add dup add end
@@ -113,14 +115,14 @@ def evalv  2 shl4 5 add shl4 end
 def {  dp get state get 0 eq 4 and 1 state put end immediate
 def |
     begin dup 4 eq while exit repeat
-    begin dup 1 eq while drop 1 emitu4 1 emitu4 0 emitu4 1 emitu4 6 emitu4 dp get dup 6 add dp put 9 4 add emitu4 swap dp get swap patch24 2 exit repeat
+    begin dup 1 eq while drop 1 writeu4 1 writeu4 0 writeu4 1 writeu4 6 writeu4 dp get dup 6 add dp put 9 4 add writeu4 swap dp get swap patch24 2 exit repeat
     drop
-    begin dp get eq while 1 emitu4 1 emitu4 0 emitu4 1 emitu4 6 emitu4 dp get dup 6 add dp put 9 4 add emitu4 dp get 3 exit repeat
-    1 emitu4 6 emitu4 dp get dup 6 add dp put 9 4 add emitu4 1
+    begin dp get eq while 1 writeu4 1 writeu4 0 writeu4 1 writeu4 6 writeu4 dp get dup 6 add dp put 9 4 add writeu4 dp get 3 exit repeat
+    1 writeu4 6 writeu4 dp get dup 6 add dp put 9 4 add writeu4 1
 end immediate
 def }
-    begin dup 4 eq while drop 0 emitu4 0 state put exit repeat
-    begin dup 3 eq while drop 0 emitu4 swap dp get swap patch24 lit24 exit repeat
+    begin dup 4 eq while drop 0 writeu4 0 state put exit repeat
+    begin dup 3 eq while drop 0 writeu4 swap dp get swap patch24 lit24 exit repeat
     drop dp get swap patch24
 end immediate
 
@@ -131,14 +133,14 @@ def compex
         dup getu4
         { dup 2 sub 2 lt |
             { over 2 add getu4 0 eq |
-                emitu4 1 add getu4 emitu4 exit
+                writeu4 1 add getu4 writeu4 exit
             }
-            drop lit24 9 5 add emitu4 exit
+            drop lit24 9 5 add writeu4 exit
         }
         { over 1 add getu4 0 eq |
-            { dup 3 swap lt | swap drop emitu4 exit }
+            { dup 3 swap lt | swap drop writeu4 exit }
         }
-        drop lit24 9 5 add emitu4
+        drop lit24 9 5 add writeu4
     }
 end
 
@@ -180,8 +182,8 @@ latest get 1 shl4 add evalv put
 def rot    tor swap fromr swap end
 def rget   fromr fromr dup tor swap tor end
 def align  dp get 15 add 15 not and dp put end
-def until  lit24 13 emitu4 end immediate
-def again  0 lit24 lit24 13 emitu4 end immediate
+def until  lit24 13 writeu4 end immediate
+def again  0 lit24 lit24 13 writeu4 end immediate
 
 def neg   not 1 add end
 def zeq   0 swap lt not end
@@ -198,29 +200,29 @@ def shl
     drop
 end
 
-def emitlit
-    1 emitu4
+def writelit
+    1 writeu4
     4 begin { dup 64 lt |
         over over shr
     | 0 } while
         4 add
     repeat
-    dup 2 shr emitu4
+    dup 2 shr writeu4
     begin dup while
-        4 sub tor dup rget shr emitu4 fromr
+        4 sub tor dup rget shr writeu4 fromr
     repeat
     drop drop
 end
 
 def here   dp get end
-def const  0 reg emitlit 0 emitu4 end
+def const  0 reg writelit 0 writeu4 end
 
 576 const lastc
 608 const hi
 624 const this
 640 const vtop
 
-def recurse latest get 16 add emitlit 14 emitu4 end immediate
+def recurse latest get 16 add writelit 14 writeu4 end immediate
 
 def #
     { lastc get 10 eq | exit }
@@ -278,7 +280,7 @@ def align-s  1 swap shl 1 sub dup dp get add swap not and dp put end
 def allot    dp get add dp put end
 def alloc    dup align-s shl here swap allot end
 def var      1 u64 alloc const end
-def bind     0 reg swap emitlit 0 emitlit emitlit 13 emitu4 end
+def bind     0 reg swap writelit 0 writelit writelit 13 writeu4 end
 
 1 21 shl const heap-end
 heap-end hi put
@@ -293,10 +295,10 @@ end
 def marker
     here latest get hi get
     0 reg
-    emitlit hi     emitlit 3 emitu4 0 emitu4
-    emitlit latest emitlit 3 emitu4 0 emitu4
-    emitlit dp     emitlit 3 emitu4 0 emitu4
-    0 emitu4
+    writelit hi     writelit 3 writeu4 0 writeu4
+    writelit latest writelit 3 writeu4 0 writeu4
+    writelit dp     writelit 3 writeu4 0 writeu4
+    0 writeu4
 end
 
 def hexval
@@ -383,7 +385,7 @@ def eval1
         } drop
         { over getu8 39 eq |
             { swap 2 add swap 1 sub sfind dup |
-                16 add { state get | emitlit } -1 exit
+                16 add { state get | writelit } -1 exit
             } drop
             63 emit 10 emit 0 state put 0 exit
         }
@@ -395,14 +397,14 @@ def eval1
     }
     { over over number |
         tor drop drop fromr
-        { state get | emitlit } -1 exit
+        { state get | writelit } -1 exit
     }
     drop drop 63 emit 10 emit 0 state put 0
 end
 
 def eval2
     { dup 2 eq | { over getu8 39 eq |
-        drop 2 add getu8 { state get | emitlit } exit
+        drop 2 add getu8 { state get | writelit } exit
     } }
     eval1 drop
 end
@@ -434,7 +436,7 @@ def tri!
     fromr !
 end
 def tri@       over @ swap shr 0x1fffff and add 0x1fffff and end
-def jump   0 emitlit 'swap compex 13 emitu4 end immediate
+def jump   0 writelit 'swap compex 13 writeu4 end immediate
 def branch
     1 u64 alloc dup tor tri!
     fromr { | tor rget 42 tri@ exec 0 swap lt 21 and fromr swap tri@ jump } bind
@@ -454,7 +456,7 @@ end
 def v-toggle   { dup getu4 | v-leave | v-enter } end
 def vocab
     3 node  0 over 16 add !  0 over 32 add !  0 over 48 add !
-    1 reg  emitlit 'v-toggle emitlit 14 emitu4 0 emitu4
+    1 reg  writelit 'v-toggle writelit 14 writeu4 0 writeu4
 end
 
 def print
@@ -472,7 +474,7 @@ def emithex
     repeat drop drop
 end
 
-def emitu8  dup 4 shr emitu4 emitu4 end
+def writeu8 dup 4 shr writeu4 writeu4 end
 def 2swap   rot tor rot fromr end
 
 def zlen    dup begin dup getu8 while 2 add repeat swap sub 1 shr end
@@ -553,19 +555,19 @@ end
 def s-save
     align dup here ! 16 allot here tor
     begin dup 7 gt while over @ here ! 16 allot swap 16 add swap 8 sub repeat
-    begin dup while over getu8 emitu8 swap 2 add swap 1 sub repeat
-    drop drop 0 emitu8 begin here 15 and while 0 emitu4 repeat fromr
+    begin dup while over getu8 writeu8 swap 2 add swap 1 sub repeat
+    drop drop 0 writeu8 begin here 15 and while 0 writeu4 repeat fromr
 end
 
 def s"
-    { state@ | 0 emitlit 1 emitu4 6 emitu4 here 6 allot 13 emitu4 }
+    { state@ | 0 writelit 1 writeu4 6 writeu4 here 6 allot 13 writeu4 }
     align here 16 allot here tor 0
-    begin key dup '" eq over 63 shr or zeq while emitu8 1 add repeat
-    drop 0 emitu8 begin here 15 and while 0 emitu4 repeat dup rot ! fromr swap
-    { state@ | rot here swap patch24 swap emitlit emitlit }
+    begin key dup '" eq over 63 shr or zeq while writeu8 1 add repeat
+    drop 0 writeu8 begin here 15 and while 0 writeu4 repeat dup rot ! fromr swap
+    { state@ | rot here swap patch24 swap writelit writelit }
 end immediate
 
-vocab _uh _uh
+vocab _unhash _unhash
 0xf7efdfbf7f const inv127
 1 36 shl const lim36
 512 const maxn
@@ -577,11 +579,10 @@ vocab _uh _uh
 def pow@   u64 shl p127 add @ end
 def ipow@  u64 shl ip127 add @ end
 
-15 node const _st
-1 field u_kh   2 field u_ks   3 field u_kn
-4 field u_sh   5 field u_sv   6 field u_ss   7 field u_sn
-8 field u_bp   9 field u_len  10 field u_h
-11 field u_sa  12 field u_sl  13 field u_hp  14 field u_d  15 field u_pl
+var known-hashes   var known-strs   var known-count
+var seg-hashes   var seg-vals   var seg-strs   var seg-count
+var buf-ptr   var peel-dst   var target-hash
+var seg-addr   var seg-len   var part-hash   var with-dash   var prefix-len
 
 def lo?     dup 'a lt zeq swap 'z gt zeq and end
 def dig?    dup '0 lt zeq swap '9 gt zeq and end
@@ -620,8 +621,8 @@ end
 
 def has-seg?
     tor 0
-    begin dup u_sn@ lt while
-        { dup u64 shl u_sh@ add @ rget eq | drop fromr drop -1 exit }
+    begin dup seg-count@ lt while
+        { dup u64 shl seg-hashes@ add @ rget eq | drop fromr drop -1 exit }
         1 add
     repeat drop fromr drop 0
 end
@@ -633,31 +634,31 @@ def add-seg
         swap 2 add swap 1 sub
     repeat drop drop
     over over hash { dup has-seg? | drop drop drop exit }
-    { u_sn@ maxn lt zeq | drop drop drop exit }
-    u_sn@ u64 shl swap over u_sh@ add ! tor
-    over over val40 rget u_sv@ add !
-    swap 16 shl or fromr u_ss@ add !
-    u_sn@ 1 add u_sn!
+    { seg-count@ maxn lt zeq | drop drop drop exit }
+    seg-count@ u64 shl swap over seg-hashes@ add ! tor
+    over over val40 rget seg-vals@ add !
+    swap 16 shl or fromr seg-strs@ add !
+    seg-count@ 1 add seg-count!
 end
 
 def find-known
     tor 0
-    begin dup u_kn@ lt while
-        { dup u64 shl u_kh@ add @ rget eq |
-            u64 shl u_ks@ add @ dup 16 shr swap 65535 and fromr drop -1 exit
+    begin dup known-count@ lt while
+        { dup u64 shl known-hashes@ add @ rget eq |
+            u64 shl known-strs@ add @ dup 16 shr swap 65535 and fromr drop -1 exit
         }
         1 add
     repeat drop fromr drop 0
 end
 
 def add-known
-    { u_kn@ maxn lt zeq | drop drop drop exit }
+    { known-count@ maxn lt zeq | drop drop drop exit }
     rot { dup find-known | drop drop drop drop drop exit }
-    u_kn@ u64 shl u_kh@ add !
-    u_bp@ over 1 shl over add u_bp!
+    known-count@ u64 shl known-hashes@ add !
+    buf-ptr@ over 1 shl over add buf-ptr!
     swap dup tor over tor bcopy fromr fromr
-    over 16 shl over or u_kn@ u64 shl u_ks@ add !
-    u_kn@ 1 add u_kn!
+    over 16 shl over or known-count@ u64 shl known-strs@ add !
+    known-count@ 1 add known-count!
     begin dup while '- s-split add-seg repeat drop drop
 end
 
@@ -684,39 +685,39 @@ def lookup-or-direct
 end
 
 def peel-rem
-    u_len!
+    peel-dst!
     begin dup while
         1 sub tor 127 udivmod swap
         { dup idch? zeq | drop drop fromr drop 0 exit }
-        rget 1 shl u_len@ add putu8
+        rget 1 shl peel-dst@ add putu8
         fromr
     repeat drop zeq
 end
 
 def peel-after
     dup pow@ dup tor
-    u_hp@ mul u_h@ swap sub hmask and
+    part-hash@ mul target-hash@ swap sub hmask and
     begin dup rget lt while
-        { over over swap u_pl@ 1 shl tbuf add peel-rem |
-            { u_pl@ |
-                u_sa@ tbuf u_sl@ bcopy
-                { u_d@ | '- u_sl@ 1 shl tbuf add putu8 }
+        { over over swap prefix-len@ 1 shl tbuf add peel-rem |
+            { prefix-len@ |
+                seg-addr@ tbuf seg-len@ bcopy
+                { with-dash@ | '- seg-len@ 1 shl tbuf add putu8 }
             }
-            over u_pl@ add { tbuf over ident? | tor drop drop fromr fromr drop -1 exit }
+            over prefix-len@ add { tbuf over ident? | tor drop drop fromr fromr drop -1 exit }
             drop
         }
         hmask 1 add add
     repeat drop drop fromr drop 0
 end
 
-def try-carry   swap u_h! 1 u_hp! 0 u_pl! peel-after end
+def try-carry   swap target-hash! 1 part-hash! 0 prefix-len! peel-after end
 def try-carry6  6 try-carry end
 def try-carry7  7 try-carry end
 
 def try-digits
-    u_h!
+    target-hash!
     0 begin dup 10 lt while
-        u_h@ over '0 add sub hmask and 1 ipow@ mul hmask and
+        target-hash@ over '0 add sub hmask and 1 ipow@ mul hmask and
         { lookup-or-direct |
             { dup 64 lt |
                 over '0 add over 1 shl tbuf add putu8
@@ -728,7 +729,7 @@ def try-digits
     repeat drop
     0 begin dup 100 lt while
         dup 10 udivmod '0 add swap '0 add
-        swap 127 mul add u_h@ swap sub hmask and 2 ipow@ mul hmask and
+        swap 127 mul add target-hash@ swap sub hmask and 2 ipow@ mul hmask and
         { lookup-or-direct |
             { dup 63 lt |
                 tor dup 10 udivmod '0 add swap '0 add
@@ -743,14 +744,14 @@ def try-digits
 end
 
 def peel-suf
-    u_d!
-    { u_d@ | '- u_sl@ pow@ mul u_hp@ add hmask and u_sl@ 1 add
-    | u_hp@ u_sl@ }
-    tor u_h@ swap sub hmask and rget ipow@ mul hmask and
+    with-dash!
+    { with-dash@ | '- seg-len@ pow@ mul part-hash@ add hmask and seg-len@ 1 add
+    | part-hash@ seg-len@ }
+    tor target-hash@ swap sub hmask and rget ipow@ mul hmask and
     { lookup-or-direct |
         { dup rget add 65 lt |
-            { u_d@ | '- over 1 shl tbuf add putu8 }
-            u_sa@ over { u_d@ | 1 add } 1 shl tbuf add u_sl@ bcopy
+            { with-dash@ | '- over 1 shl tbuf add putu8 }
+            seg-addr@ over { with-dash@ | 1 add } 1 shl tbuf add seg-len@ bcopy
             fromr add { tbuf over ident? | -1 exit } drop 0 exit
         }
         drop
@@ -759,11 +760,11 @@ def peel-suf
 end
 
 def try-suffix
-    u_h! 0
-    begin dup u_sn@ lt while
+    target-hash! 0
+    begin dup seg-count@ lt while
         dup u64 shl
-        dup u_sv@ add @ u_hp!
-        u_ss@ add @ dup 16 shr u_sa! 65535 and u_sl!
+        dup seg-vals@ add @ part-hash!
+        seg-strs@ add @ dup 16 shr seg-addr! 65535 and seg-len!
         { -1 peel-suf | swap drop -1 exit }
         { 0 peel-suf | swap drop -1 exit }
         1 add
@@ -771,11 +772,11 @@ def try-suffix
 end
 
 def peel-pre
-    u_d!
-    { u_d@ | u_hp@ 127 mul '- add hmask and u_hp! u_sl@ 1 add u_pl!
-    | u_sl@ u_pl! }
+    with-dash!
+    { with-dash@ | part-hash@ 127 mul '- add hmask and part-hash! seg-len@ 1 add prefix-len!
+    | seg-len@ prefix-len! }
     1 begin dup 7 lt while
-        { dup u_pl@ add 65 lt |
+        { dup prefix-len@ add 65 lt |
             { dup peel-after | swap drop -1 exit }
         }
         1 add
@@ -783,11 +784,11 @@ def peel-pre
 end
 
 def try-prefix
-    u_h! 0
-    begin dup u_sn@ lt while
+    target-hash! 0
+    begin dup seg-count@ lt while
         dup u64 shl
-        dup u_sh@ add @ u_hp!
-        u_ss@ add @ dup 16 shr u_sa! 65535 and u_sl!
+        dup seg-hashes@ add @ part-hash!
+        seg-strs@ add @ dup 16 shr seg-addr! 65535 and seg-len!
         { 0 peel-pre | swap drop -1 exit }
         { -1 peel-pre | swap drop -1 exit }
         1 add
@@ -830,9 +831,9 @@ def solve-phase
 end
 
 def solve-dict
-    maxn u64 talloc u_kh!  maxn u64 talloc u_ks!  0 u_kn!
-    maxn u64 talloc u_sh!  maxn u64 talloc u_sv!  maxn u64 talloc u_ss!  0 u_sn!
-    1024 u64 talloc u_bp!
+    maxn u64 talloc known-hashes!  maxn u64 talloc known-strs!  0 known-count!
+    maxn u64 talloc seg-hashes!  maxn u64 talloc seg-vals!  maxn u64 talloc seg-strs!  0 seg-count!
+    1024 u64 talloc buf-ptr!
     latest@
     begin dup while
         { dup getu4 2 eq zeq |
@@ -843,76 +844,76 @@ def solve-dict
     0 solve-phase
     -1 solve-phase
 end
-_uh
+_unhash
 
 def unhash
-    _uh
+    _unhash
     { dup try-direct |
         swap drop tbuf swap s-type 32 emit exit
     }
-    hi@ tor _st { |
-        tor solve-dict
-        { rget find-known |
-            fromr drop s-type
+    hi@ tor
+    tor solve-dict
+    { rget find-known |
+        fromr drop s-type
+    |
+        { rget 0 solve-one |
+            fromr drop tbuf swap s-type
         |
-            { rget 0 solve-one |
+            { rget -1 solve-one |
                 fromr drop tbuf swap s-type
             |
-                { rget -1 solve-one |
-                    fromr drop tbuf swap s-type
-                |
-                    fromr '< emit 10 emithex '> emit
-                }
+                fromr '< emit 10 emithex '> emit
             }
         }
-    } with fromr hi!
-    _uh 32 emit
+    }
+    fromr hi!
+    _unhash 32 emit
 end
 
 def words
-    _uh
-    hi@ tor _st { |
-        solve-dict
-        latest@
-        begin dup while
-            { dup getu4 2 eq zeq |
-                dup d-hash { dup find-known |
-                    rot drop s-type 32 emit
-                |
-                    '< emit 10 emithex '> emit 32 emit
-                }
+    _unhash
+    hi@ tor
+    solve-dict
+    latest@
+    begin dup while
+        { dup getu4 2 eq zeq |
+            dup d-hash { dup find-known |
+                rot drop s-type 32 emit
+            |
+                '< emit 10 emithex '> emit 32 emit
             }
-            d-link
-        repeat drop
-    } with fromr hi!
-    _uh 10 emit
+        }
+        d-link
+    repeat drop
+    fromr hi!
+    _unhash 10 emit
 end
 
 vocab _boot _boot
 1024 const code-start   1470 const code-end
-1077 const hexboot-emit-u4  1097 const hexboot-sub  1224 const hexboot-dispatch
+1077 const hexboot-write-u4  1097 const hexboot-sub  1224 const hexboot-dispatch
 var boot-origin  var boot-base
-var emit-u4-pc  var sub-pc  var decode-pc  var next-u4-pc  var disp-patch  var exec-patch
+var write-u4-pc  var sub-pc  var decode-pc  var next-u4-pc  var disp-patch  var exec-patch
 var read-hash-pc  var find-word-pc  var outer-loop-pc
 
 def pc      here boot-origin@ sub boot-base@ add end
-def op,     'emitu4 bind end   def opw,  { | emitu4 emitu4 } bind end
+def op,     'writeu4 bind end   def opw,  { | writeu4 writeu4 } bind end
 0 op, exit,  2 opw, get,  3 opw, put,  4 op, drop, 5 op, dup,   6 op, swap,
 7 op, tor,   8 op, fromr, 9 op, add,  10 op, nand, 11 op, shr, 12 op, lt,
 13 op, zbr, 14 op, exec, 15 op, sys,
 
-def lit,    emitlit end
+def lit,    writelit end
 def shl,    begin dup while dup, add, 1 sub repeat drop end
 def key,    1 lit, sys, end         def rget,   fromr, dup, tor, end
 def not,    dup, nand, end          def and,    nand, not, end
 def @,      0 get, end              def !,      0 put, end
 def var@,   lit, @, end             def var!,   lit, !, end
 
-def fwd2,   1 emitu4 2 emitu4 here 0 emitu8 end
-def u12,    1 emitu4 3 emitu4 dup 8 shr emitu4 emitu8 end
-def u16,    1 emitu4 4 emitu4 dup 8 shr emitu8 emitu8 end
-def if,     1 emitu4 3 emitu4 here 0 emitu4 0 emitu8 zbr, end
-def if16,   1 emitu4 4 emitu4 here 0 emitu8 0 emitu8 zbr, end
+def fwd2,   1 writeu4 2 writeu4 here 0 writeu8 end
+def u12,    1 writeu4 3 writeu4 dup 8 shr writeu4 writeu8 end
+def u16,    1 writeu4 4 writeu4 dup 8 shr writeu8 writeu8 end
+def if,     1 writeu4 3 writeu4 here 0 writeu4 0 writeu8 zbr, end
+def if16,   1 writeu4 4 writeu4 here 0 writeu8 0 writeu8 zbr, end
 def skip,   0 lit, if, end          def skip16, 0 lit, if16, end
 def then,   pc over 1 add putu8  pc 8 shr swap putu4 end
 def then16, pc over 2 add putu8  pc 8 shr swap putu8 end
@@ -920,7 +921,7 @@ def begin,  pc end                  def again,  0 lit, u12, zbr, end
 def again16, 0 lit, u16, zbr, end
 def while,  if, swap end            def repeat, again, then, end
 def call,   u12, exec, end          def call16, u16, exec, end
-def sub,    hexboot-sub call, end   def emit-u4, hexboot-emit-u4 call, end
+def sub,    hexboot-sub call, end   def write-u4, hexboot-write-u4 call, end
 def case,   dup, lit, sub, if, end  def in-av?, dup, 'a lit, sub, 22 lit, lt, end
 
 def emit-hexboot-stub
@@ -938,7 +939,7 @@ def emit-hexboot-stub
     drop 10 emit  fromr dp!
 end
 
-def emit-hexboot-body
+def write-hexboot-body
     here boot-origin!  code-start boot-base!
     dp var!,  0 lit, state var!,
     begin,
@@ -947,7 +948,7 @@ def emit-hexboot-body
             drop, swap again16,
     then16, drop, exit,
 
-    pc emit-u4-pc!
+    pc write-u4-pc!
         dp lit, dup, tor, @, dup, 1 lit, add, fromr, !, 1 put, exit,
 
     pc sub-pc!
@@ -965,7 +966,7 @@ def emit-hexboot-body
     disp-patch@ then16,
         decode-pc@ call16, if16,
             state var@, sub-pc@ call16, if16,
-                emit-u4-pc@ call16, 1 lit, exit,
+                write-u4-pc@ call16, 1 lit, exit,
             then16,
             here 2 add exec-patch!  0 u16, exec,  1 lit, exit,
         then16, 0 lit, exit,
@@ -987,41 +988,41 @@ def emit-hexboot-body
         then16, drop, exit,
 end
 
-def emit-read-hash
+def write-read-hash
     pc read-hash-pc!  1 lit, swap,
     begin, swap, dup, tor, 7 shl, fromr, sub, add,  key, in-av?, while, repeat,
     drop, hmask lit, and, exit,
 end
 
-def emit-find-word
+def write-find-word
     pc find-word-pc!  key, read-hash-pc@ call, tor, latest var@,
     begin, dup, 6 lit, add, 10 get, rget, sub, while, 2 lit, add, 4 get, 4 shl, repeat,
     fromr, drop, 16 lit, add, exit,
 end
 
-def emit-open-header
+def write-open-header
     read-hash-pc@ call,
     dp var@, 15 lit, add, 15 lit, not, and,  dup, 16 lit, add, dp var!,  tor,
     0 lit, rget, !,  rget, 6 lit, add, 10 put,
     latest var@, 4 lit, shr, rget, 2 lit, add, 4 put,  fromr, latest var!,
 end
 
-def emit-body-loop
+def write-body-loop
     begin, tor
         key, 'z case, 'w case, 'x case,
         hexboot-dispatch call, drop, rget again,
     then, drop, find-word-pc@ call, exec, rget again,
-    then, drop, find-word-pc@ call, 1 lit, emit-u4, 4 lit, emit-u4,
-          dp lit, dup, tor, @, dup, 4 lit, add, fromr, !, 4 put, 14 lit, emit-u4, rget again,
-    then, drop, 0 lit, emit-u4, fromr drop outer-loop-pc@ again,
+    then, drop, find-word-pc@ call, 1 lit, write-u4, 4 lit, write-u4,
+          dp lit, dup, tor, @, dup, 4 lit, add, fromr, !, 4 put, 14 lit, write-u4, rget again,
+    then, drop, 0 lit, write-u4, fromr drop outer-loop-pc@ again,
 end
 
-def emit-gvboot
+def write-gvboot
     here boot-origin!  code-end boot-base!  1 lit, state var!,
-    skip, emit-read-hash emit-find-word then,
+    skip, write-read-hash write-find-word then,
     pc outer-loop-pc!
         key, dup, 1 lit, add, if, 'x case, in-av?, if,
-            emit-open-header emit-body-loop
+            write-open-header write-body-loop
         then, drop, outer-loop-pc@ again,
         then, drop, find-word-pc@ call, exec, outer-loop-pc@ again,
         then, drop, exit,
@@ -1030,7 +1031,7 @@ _boot
 
 def gvboot
     _boot
-    here tor emit-gvboot
+    here tor write-gvboot
     s" 1321020" s-type
     boot-origin@ 7
     begin over here lt while
@@ -1046,7 +1047,7 @@ end
 def hexboot
     _boot
     emit-hexboot-stub
-    here tor emit-hexboot-body
+    here tor write-hexboot-body
     boot-origin@ 0
     begin over here lt while
         over getu4 1 emithex
@@ -1060,13 +1061,13 @@ end
 
 def save-rom
     here 1 add 1 not and  here tor  1 state!
-    entry emitlit  here rget sub
+    entry writelit  here rget sub
     'dup compex  over lit24  'lt compex
-    1 emitu4 2 emitu4  here  0 emitu8  13 emitu4
-    1 emitlit 'sys compex  'swap compex 'dup compex 'tor compex 'putu8 compex 'fromr compex
-    2 emitlit 'add compex  swap emitlit 'tor compex 0 emitu4
+    1 writeu4 2 writeu4  here  0 writeu8  13 writeu4
+    1 writelit 'sys compex  'swap compex 'dup compex 'tor compex 'putu8 compex 'fromr compex
+    2 writelit 'add compex  swap writelit 'tor compex 0 writeu4
     here rget sub swap putu8
-    'drop compex  entry emitlit 'get compex  'tor compex 0 emitu4
+    'drop compex  entry writelit 'get compex  'tor compex 0 writeu4
     0 state!
     rget begin dup here lt while dup getu4 1 emithex 1 add repeat drop
     10 emit  fromr dp!
