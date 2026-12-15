@@ -51,7 +51,7 @@ Constants returning fixed `u4` addresses in page 2 (`mem[32..47]`, `512..767`, a
 
 ## 3. Reader Syntax, Literals & Suffixes
 
-Handled by `eval2`, `eval1`, and `number` in Stage 3:
+Handled by `eval1` (installed in `evalv`) and `number` in Stage 3:
 
 | Syntax | Stack Effect | Description |
 |---|---|---|
@@ -64,8 +64,10 @@ Handled by `eval2`, `eval1`, and `number` in Stage 3:
 | `$1`..`$f` | *(varies)* | Prefix `$`: resolve XT in active `this` node slot `1..n` at parse/compile time and call `compex` (composes with suffixes; faults with `?` if slot is OOB or `0`) |
 | `word@` | `( -- val )` | Suffix `@`: run/compile `word` then `get` |
 | `word!` | `( val -- )` | Suffix `!`: run/compile `word` then `put` |
-| `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (`flags = 3`) chains left-to-right |
+| `word@@`, `word@!`, ... | *(varies)* | Any `suffix` word (registered in `suffixes`) chains left-to-right |
 | `'word!`, ... | *(varies)* | Prefix `'` composes with suffixes (`'word` then `put` / `get`) |
+| `word<digits>` | *(varies)* | Numeric suffix: push/compile `<digits>` then run/compile `word` (e.g. `write4`, `align16`, `mov64`) |
+| `getu<bits>`, `putu<bits>` | `( addr -- val )` / `( val addr -- )` | Bit-width `get`/`put` (`bits` in `4, 8, 16, 40, 64`; emits/executes opcode `2`/`3` with `bits >> 2`) |
 
 ---
 
@@ -170,7 +172,7 @@ All control-flow words are immediate.
 
 ## 8. Compiler, Dictionary, Markers & REPL
 
-Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 0`=flags, `u4 1`=`0` node slot count, `u4 2..5`=16-bit `link >> 4`, `u4 6..15`=40-bit `hash`; implicit `xt = entry + 16`; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=suffix). Headers store hashes only (no name strings); `unhash` and `words` invert the hash.
+Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 0`=flags, `u4 1`=`0` node slot count, `u4 2..5`=16-bit `link >> 4`, `u4 6..15`=40-bit `hash`; implicit `xt = entry + 16`; `flags`: `0`=normal, `1`=immediate, `2`=hidden, `3`=inline). Headers store hashes only (no name strings); `unhash` and `words` invert the hash.
 
 | Word | Stack Effect | Description |
 |---|---|---|
@@ -179,7 +181,8 @@ Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 
 | `reg` | `( flags -- )` (`<name>`) | Read next word, hash it, and register 1-`u64` node dictionary entry (`xt = entry + 16`) |
 | `find` | `( addr len -- entry \| 0 )` | Hash token and search from `latest` |
 | `d-link` / `d-hash` | `( entry -- val )` | Extract `u64`-aligned `link` or 40-bit `hash` from a 1-`u64` dictionary node |
-| `compex` | `( xt -- )` | Execute if `state == 0`, else inline 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
+| `compex` | `( xt -- )` | Execute if `state == 0`, else inline `flags == 3` (`inline`) bodies, 1-`u4` op, 2-`u4` `get`/`put`, or emit call |
+| `inline` | `( -- )` | Mark `latest` word as `flags = 3` (immediate; `compex` copies bytecode up to `exit`) |
 | `decnum` | `( addr len -- n -1 \| 0 )` | Parse signed 64-bit decimal literal |
 | `number` | `( addr len -- n -1 \| 0 )` | Parse `0x` hex literal or delegate decimal parsing to `decnum` |
 | `hexval` | `( c -- v )` | Decode ASCII hex digit `c` to `0..15` (case-insensitive), or `16` otherwise |
@@ -198,11 +201,12 @@ Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 
 | `branch` | `( cond-xt then-xt else-xt -- )` (`<name>`) | Build a 1-`u64` relative `tri` `if/then/else` node bound to `<name>` |
 | `node0` | `( -- )` | Default 16-cell root node (reuses page 3 at `768`; selects itself into `this`) |
 | `vocab` | `( -- )` (`<name>`) | Define an immediate scoped vocabulary backed by a 3-slot node; calling `<name>` toggles open/close (defining in interpret mode, searching in compile mode) |
-| `suffix` | `( -- )` | Mark the `latest` word as a trailing suffix (`flags = 3`, immediate) |
-| `@` | `( addr -- val )` | Suffix alias for `get` (`flags = 3`) |
-| `!` | `( val addr -- )` | Suffix alias for `put` (`flags = 3`) |
-| `eval1` | `( addr len -- ok )` | Recursive token evaluator for `sfind`, `suffix`, `'word`, `~word`, `$1`..`$f`, and `number` |
-| `eval2` | `( addr len -- )` | Stage 3 token evaluator stored in `evalv` (handles `'c` then calls `eval1`) |
+| `_eval` | `( -- )` | Private vocabulary holding `prefixes`/`suffixes` 128-bit bitsets, `pfx-head`, `bit-has`/`bit-set`, and `eval1` |
+| `prefix` | `( -- )` | Move the `latest` 1-char word into `_eval`'s `pfx-head` chain and register its byte in `prefixes` (immediate; not in root dictionary) |
+| `suffix` | `( -- )` | Register the `latest` 1-char word's byte in `suffixes` (immediate; resolved via `sfind`) |
+| `@` | `( addr -- val )` | Suffix alias for `get` |
+| `!` | `( val addr -- )` | Suffix alias for `put` |
+| `eval1` | `( addr len -- ok )` | Stage 3 token evaluator installed in `evalv` (handles `sfind`, `suffix`, `prefix`, `number`, and numeric suffixes) |
 | `repl` | `( -- )` | Main read-eval loop |
 
 ---
@@ -215,7 +219,7 @@ Dictionary entries are single `u64`s (16 `u4`s, `u64`-aligned 0-slot nodes: `u4 
 | `emit` | `( c -- )` | Write low byte of `c` to stdout |
 | `print` | `( n -- )` | Print signed 64-bit integer followed by a space |
 | `emithex` | `( val n -- )` | Emit `n` lowercase hex digits of `val` MSB-first |
-| `unhash` | `( h -- )` | Invert and print a 40-bit dictionary hash via modular-inverse/segment solver (or `<hex>` if non-invertible) |
+| `unhash` | `( h -- )` | Invert and print a 40-bit dictionary hash via base-127 decoding, known-word extension, and carry search (or `<hex>` if non-invertible) |
 | `words` | `( -- )` | Print all visible words in the dictionary |
 | `save-rom` | `( -- )` | Assemble and emit self-loading binary `.rom` (hex bootloader + `\n` + raw bytes from `entry` to `here`) to stdout |
 | `bye` | `( -- )` | Halt VM (`0 exec`) |

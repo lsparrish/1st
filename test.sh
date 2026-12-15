@@ -84,10 +84,15 @@ swap { r_op r_op r_x@ } with print  { r_op r_op r_x@ } with print
 def _min_div -9223372036854775808 -1 divmod end _min_div print print
 def _imm99 99 end immediate def _post ~_imm99 end _post print
 var _cv 0 _cv! def _incv _cv@ 1 add _cv! end def _readv ~_incv _cv@ end _readv print
+def ^ sfind { dup | 16 add 1 add { state@ | writelit } -1 exit } drop 0 end prefix ^dup 'dup 1 add eq print
+var _t 77 _t! def _get77 ~_t ~@ ~writelit end _get77 print
+s" @" find getu4 print s" '" find print s" ~" find print s" $" find print s" ^" find print
+s" prefixes" find print s" suffixes" find print s" z-has" find print
+def S 1 add end suffix 41S print 41s print
 10 emit
 EOF
 )
-expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 2000 -9223372036854775808 0 99 1 "
+expected="3 0 42 -42 9223372036854775807 -9223372036854775808 0 42 -16 3735928559 -1 55 9227465 45 48 39 64 44 46 97 -0',.a 10 14 42 -1 11 22 99 42 42 -1 42 42 -42 4 3 2 6 0 -1 171 12 1 6 0 -1 -1 0 -1 -1 0 0 9 10 15 10 15 16 16 16 30 26 14 15 30 105 106 0 42 0 hi ab cd -1 0 -1 0 64 0 -1 42 30 12 -1 0 1 2000 -9223372036854775808 0 99 1 -1 77 0 0 0 0 0 0 0 0 42 42 "
 if [ "$out" != "$expected" ]; then
     echo "FAIL: expected [$expected], got [$out]" >&2
     exit 1

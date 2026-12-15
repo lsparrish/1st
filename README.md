@@ -89,23 +89,24 @@ Instructions are 4-bit `u4` units packed big-endian (MSN first) into 64-bit `u64
 
 Every `u64`-aligned node and dictionary entry shares a 16-`u4` (64-bit) header layout:
 
-- `u4 0`: `flags` (dictionary: `0` normal, `1` immediate, `2` hidden, `3` suffix) or `focus`/state (`node-push`/`node-pop`, `vocab`)
+- `u4 0`: `flags` (dictionary: `0` normal, `1` immediate, `2` hidden, `3` inline) or `focus`/state (`node-push`/`node-pop`, `vocab`)
 - `u4 1`: inline slot count `n` (`0..15` trailing `u64` payload slots)
 - `u4 2..5`: 16-bit `link >> 4` (for `u64`-aligned links; persistent dictionary chains and optional node links)
 - `u4 6..15`: 40-bit name `hash` (`(h * 127 + c) & 0xffffffffff`, case-insensitive)
 
-Dictionary entries are `n = 0` nodes immediately followed by their bytecode (`xt = entry + 16`). No name strings are stored in dictionary headers; instead, `unhash` and `words` (`_unhash` in `1st.4th`) recover names by inverting the 40-bit rolling hash via modular inverse (`inv127`) and segment peeling.
+Dictionary entries are `n = 0` nodes immediately followed by their bytecode (`xt = entry + 16`). No name strings are stored in dictionary headers; instead, `unhash` and `words` (`_unhash` in `1st.4th`) recover names by inverting the 40-bit rolling hash via base-127 decoding, known-word extension, and carry search.
 
 ## Prefix & Suffix Grammar
 
-In Stage 3, tokens support leading `'` (quote) and `~` (immediacy-flip) prefixes, compile-time `$1`..`$f` node-slot calls, and extensible single-character `suffix` words (such as `@` and `!`, marked with `flags = 3`):
+In Stage 3, tokens support extensible single-character `prefix` words (by default `'`, `~`, and `$`, moved off the root dictionary into `_eval`'s prefix chain), extensible `suffix` words (by default `@` and `!`, resolved via `sfind`), and trailing numeric suffixes, tracked in 128-bit bitsets inside `_eval`:
 
 ```
-['|~] stem [suffixes]
+['|~|$] stem [suffixes | <digits>]
 ```
 
 - **Prefixes**: `'` pushes/compiles the XT (execution token) of `stem` instead of calling it (a 2-char token `'c` is a character literal pushing ASCII `c`). `~` flips immediacy: compiling an immediate word via `compex`, or executing a normal word immediately even in compile mode.
 - **Suffixes**: Any word marked `suffix` (by default `@` for `get` and `!` for `put`) can be chained left-to-right onto the end of a stem when the full token isn't in the dictionary.
+- **Numeric suffixes**: Trailing decimal digits (`<stem><digits>`, e.g. `write4`, `patch2`, `align16`, `mov64`, `r8`) push/compile `<digits>` before running/compiling `<stem>`. `getu<bits>` / `putu<bits>` (e.g. `getu4`, `getu16`, `putu40`) dispatch directly to VM `get`/`put` with width `bits >> 2`.
 
 Examples:
 

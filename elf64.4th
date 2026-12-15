@@ -82,23 +82,21 @@ def bc-put
 end
 
 # --- Byte emission & patching helpers ---------------------------------------
-def write1
-    context-pos@ { dup { context-jit@ | size-jcode | 0x20000 } lt zeq | 0 sys }
-    dup 1 add context-pos! eb-put
+def write
+    begin dup while
+        1 sub tor
+        context-pos@ { dup { context-jit@ | size-jcode | 0x20000 } lt zeq | 0 sys }
+        dup 1 add context-pos! over swap eb-put  8 shr fromr
+    repeat drop drop
 end
-def writen      begin dup while 1 sub tor dup write1 8 shr fromr repeat drop drop end
-def write2      2 writen end   def write4  4 writen end   def write8  8 writen end
-def patchn      begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
-def patch2      2 patchn end   def patch4  4 patchn end   def patch8  8 patchn end
-def align8      begin context-pos@ 7  and while 0 write1 repeat end
-def align16     begin context-pos@ 15 and while 0 write1 repeat end
+def patch       begin dup while 1 sub tor over over eb-put swap 8 shr swap 1 add fromr repeat drop drop drop end
+def align       1 sub begin context-pos@ over and while 0 write1 repeat drop end
 def write-zstr  begin dup while over getu8 write1 swap 2 add swap 1 sub repeat drop drop 0 write1 end
 
 # --- Symbolic x86-64 mini-assembler -----------------------------------------
 0  const rax   1  const rcx   2  const rdx   3  const rbx
 4  const rsp   5  const rbp   6  const rsi   7  const rdi
-8  const r8    9  const r9    10 const r10   11 const r11
-12 const r12   13 const r13   14 const r14   15 const r15
+def r end inline
 
 def modrm    6 shl swap 7 and 3 shl or swap 7 and or write1 end    # ( rm reg mod -- )
 def rex-x    3 shl swap 3 shr 2 shl or swap 3 shr 1 shl or         # ( b x r w -- )
@@ -115,8 +113,7 @@ def rbx-op   # ( reg disp32 w op -- )  [rbx + disp32]
     tor swap tor swap rbx swap dup tor rot rex
     fromr fromr fromr write1 tor rbx swap 2 modrm fromr write4
 end
-def rbx@32   0 0x8b rbx-op end   def rbx!32   0 0x89 rbx-op end
-def rbx@64   1 0x8b rbx-op end   def rbx!64   1 0x89 rbx-op end
+def rbx@     64 eq 1 and 0x8b rbx-op end   def rbx!  64 eq 1 and 0x89 rbx-op end
 def rbx-lea  1 0x8d rbx-op end
 
 def mem-idx  tor tor rbx over rget 1 rex-x fromr fromr write1 rbx swap 3 sib-m0 end
@@ -124,13 +121,12 @@ def bc-idx32 tor tor r15 over rget 0 rex-x fromr fromr write1 r15 swap 2 sib-m0 
 def bc-lea   tor r15 over rget 1 rex-x 0x8d write1 r15 fromr 2 sib-m0 end
 def lea-rip  dup 0 swap 1 rex 0x8d write1 5 swap 0 modrm context-pos@ 0 write4 end
 
-def mov64    1 0x89 rr end       def mov32    0 0x89 rr end
-def xor32    0 0x31 rr end       def test64   dup 1 0x85 rr end
-def test32   dup 0 0x85 rr end
-def addi64   swap 0 1 0x83 ri end   def subi64   swap 5 1 0x83 ri end
-def cmpi64   swap 7 1 0x83 ri end   def shli64   swap 4 1 0xc1 ri end
-def shri64   swap 5 1 0xc1 ri end   def andi32   swap 4 0 0x83 ri end
-def cmpi32   swap 7 0 0x83 ri end   def shli32   swap 4 0 0xc1 ri end
+def mov      64 eq 1 and 0x89 rr end       def xor32  0 0x31 rr end
+def test     64 eq 1 and tor dup fromr 0x85 rr end
+def addi64   swap 0 1 0x83 ri end          def subi64 swap 5 1 0x83 ri end
+def cmpi     64 eq 1 and tor swap 7 fromr 0x83 ri end
+def shli     64 eq 1 and tor swap 4 fromr 0xc1 ri end
+def shri64   swap 5 1 0xc1 ri end          def andi32 swap 4 0 0x83 ri end
 def cmp32i   tor 7 1 0x81 r1 fromr write4 end
 def push-r   dup 0 0 rex 7 and 0x50 or write1 end
 def pop-r    dup 0 0 rex 7 and 0x58 or write1 end
@@ -547,6 +543,12 @@ end
 'shl    'x.shl    add-hook 'mul  'x.mul  add-hook
 'udivmod 'x.udivmod add-hook 'slt  'x.slt  add-hook
 'key    'x.key    add-hook 'emit 'x.emit add-hook
+def pop-regs  # ( nargs mask -- )  nibble-packed register list
+    swap { dup 6 gt | drop 6 }
+    begin dup while 1 sub over over 2 shl shr 15 and pop-reg repeat
+    drop drop
+end
+
 _elf
 
 # --- Public FFI, syscall, hook, and AOT/JIT compiler API --------------------
@@ -582,12 +584,7 @@ def dyn-end _elf
     repeat drop
 _elf end
 
-def scall _elf  # ( nr nargs -- )
-    { dup 5 gt | r9  pop-reg }  { dup 4 gt | r8  pop-reg }
-    { dup 3 gt | r10 pop-reg }  { dup 2 gt | rdx pop-reg }
-    { dup 1 gt | rsi pop-reg }  { 0   gt   | rdi pop-reg }
-    syscall push-rax
-_elf end
+def scall _elf  0x98a267 pop-regs syscall push-rax _elf end
 
 def ccall _elf  # ( got_va nargs -- )
     rbp push-r  rbp rsp mov64  -16 rsp 4 1 0x83 ri      # SysV 16-byte stack align
@@ -595,10 +592,7 @@ def ccall _elf  # ( got_va nargs -- )
         dup 6 sub  { dup 1 and | rsp 8 subi64 }
         begin dup while push-s 1 sub repeat drop
     }
-    { dup 5 gt | r9  pop-reg }  { dup 4 gt | r8  pop-reg }
-    { dup 3 gt | rcx pop-reg }  { dup 2 gt | rdx pop-reg }
-    { dup 1 gt | rsi pop-reg }  { dup 0 gt | rdi pop-reg }
-    drop  r10 mov64i  rax rax xor32  r10 2 0 0xff m0    # call qword [r10]
+    0x981267 pop-regs  r10 mov64i  rax rax xor32  r10 2 0 0xff m0
     rsp rbp mov64  rbp pop-r  push-rax
 _elf end
 
