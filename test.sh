@@ -13,12 +13,12 @@ echo "[2/6] Bootstrapping repl.rom from 1st.4th and compiling standalone JIT ./r
 chmod +x repl
 
 echo "[3/6] Verifying hexboot, gvboot, save-rom, and self-compilation fixed points..."
-head -n 8 1st.4th > hex.tmp
+head -n 10 1st.4th > hex.tmp
 printf 'hexboot\n' | ./vm repl.rom > s1_vm.tmp
 printf 'hexboot\n' | ./repl > s1_elf.tmp
 cmp hex.tmp s1_vm.tmp
 cmp hex.tmp s1_elf.tmp
-sed -n '9,17p' 1st.4th > gv.tmp
+sed -n '4,10p' 1st.4th > gv.tmp
 printf 'gvboot\n' | ./vm repl.rom > gv_vm.tmp
 printf 'gvboot\n' | ./repl > gv_elf.tmp
 cmp gv.tmp gv_vm.tmp
